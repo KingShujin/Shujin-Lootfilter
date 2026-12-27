@@ -24,7 +24,7 @@ function Expand-EviUpdate([string]$Zip, [string]$Target, [string]$Tag, $Channel)
         foreach ($entry in $archive.Entries) {
             $name = $entry.FullName
             $size += $entry.Length
-            if ($name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]*\.(py|ps1|exe|json)$' -or
+            if ($name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]*\.(py|ps1|exe|json|ico)$' -or
                 $names.ContainsKey($name) -or $size -gt 20000000) {
                 throw 'Unexpected file in the app update.'
             }
@@ -33,7 +33,7 @@ function Expand-EviUpdate([string]$Zip, [string]$Target, [string]$Tag, $Channel)
         }
         foreach ($file in @('release-channel.json','Update-EviMarket.ps1','Restart-EviMarket.ps1',
             'refresh_market_filter.py','evi_filter_reload.py','evi_price_tooltip.py','evi_market_helper.py',
-            'evi_market_hover.exe','shujin_lootfilter_tray.exe')) {
+            'evi_market_hover.exe','shujin_lootfilter_tray.exe','shujin_lootfilter.ico')) {
             if (-not $names.ContainsKey($file)) { throw "The app update is missing $file." }
         }
         $incoming = Get-Content -LiteralPath (Join-Path $Target 'release-channel.json') -Raw | ConvertFrom-Json

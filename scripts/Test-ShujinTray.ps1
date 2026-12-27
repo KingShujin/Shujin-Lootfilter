@@ -17,6 +17,10 @@ try {
     try {
         $icon = $type.GetField('icon', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
         if (-not $icon.Visible) { throw 'Tray icon not visible.' }
+        $brand = $type.GetField('brandIcon', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
+        if ($null -eq $brand -or -not [object]::ReferenceEquals($brand, $icon.Icon)) {
+            throw 'Tray is not using the packaged Shujin icon.'
+        }
         $labels = @($icon.ContextMenuStrip.Items | Where-Object Text | ForEach-Object Text)
         if ($labels -notcontains 'Settings' -or $labels -notcontains 'Exit tray') { throw 'Tray actions missing.' }
         $item = $icon.ContextMenuStrip.Items | Where-Object Text -EQ 'Update loot filter'

@@ -188,6 +188,9 @@ class MarketHelper:
 
     def configure_window(self):
         self.root.title("Shujin Lootfilter")
+        icon = Path(__file__).with_name("shujin_lootfilter.ico")
+        if icon.is_file():
+            self.root.iconbitmap(default=str(icon))
         self.root.geometry("1140x760")
         self.root.minsize(980, 715)
         self.root.configure(background=BACKGROUND)

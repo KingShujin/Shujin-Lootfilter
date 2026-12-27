@@ -70,7 +70,7 @@ if ($WatcherOnly) {
     Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }
     New-Item -ItemType Directory -Path $app,$runtime -Force | Out-Null
     Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.py' -File | Copy-Item -Destination $app -Force
-    foreach ($file in @('evi_market_hover.exe','shujin_lootfilter_tray.exe','Restart-EviMarket.ps1','Register-ShujinTray.ps1')) {
+    foreach ($file in @('evi_market_hover.exe','shujin_lootfilter_tray.exe','shujin_lootfilter.ico','Restart-EviMarket.ps1','Register-ShujinTray.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $app -Force
     }
     Get-ChildItem -LiteralPath $packageRuntime | Copy-Item -Destination $runtime -Recurse -Force
@@ -136,6 +136,7 @@ if (-not $WatcherOnly) {
     $shortcut.TargetPath = $python
     $shortcut.Arguments = '"' + (Join-Path $app 'evi_market_helper.py') + '"'
     $shortcut.WorkingDirectory = $app
+    $shortcut.IconLocation = (Join-Path $app 'shujin_lootfilter.ico') + ",0"
     $shortcut.Description = 'Path of Exile 2 strict resale filter and price checks'
     $shortcut.Save()
     $initial = Start-Process -FilePath $python -ArgumentList ('"' + (Join-Path $app 'refresh_market_filter.py') + '" ' + $argsRefresh) -WindowStyle Hidden -Wait -PassThru

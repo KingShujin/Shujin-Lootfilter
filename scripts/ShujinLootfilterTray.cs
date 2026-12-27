@@ -12,6 +12,7 @@ internal sealed class LootfilterTray : ApplicationContext
     private const string Product = "Shujin Lootfilter";
     private const string TrayMutex = @"Local\ShujinLootfilterTray";
     private readonly NotifyIcon icon;
+    private readonly Icon brandIcon;
     private readonly ContextMenuStrip menu;
     private readonly ToolStripMenuItem updateItem;
     private readonly string app, python, directory, league;
@@ -53,8 +54,11 @@ internal sealed class LootfilterTray : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit tray", null, (sender, args) => ExitThread());
 
+        var iconPath = Path.Combine(app, "shujin_lootfilter.ico");
+        if (File.Exists(iconPath))
+            brandIcon = new Icon(iconPath, SystemInformation.SmallIconSize);
         icon = new NotifyIcon {
-            Icon = SystemIcons.Application,
+            Icon = brandIcon ?? SystemIcons.Application,
             Text = Product,
             ContextMenuStrip = menu,
             Visible = true
@@ -134,6 +138,8 @@ internal sealed class LootfilterTray : ApplicationContext
         {
             icon.Visible = false;
             icon.Dispose();
+            if (brandIcon != null)
+                brandIcon.Dispose();
             menu.Dispose();
         }
         base.Dispose(disposing);

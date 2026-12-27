@@ -15,7 +15,7 @@ FILES = ("evi_row_quotes.py", "evi_market_http.py", "evi_app_instance.py", "evi_
          "evi_filter_reload.py", "evi_price_tooltip.py", "evi_item_pricing.py",
          "evi_craft_advice.py", "evi_craft_targets.py", "evi_base_opportunities.py",
          "evi_craft_results.py", "evi_loot_policy.py", "Install-EviMarket.ps1", "Restart-EviMarket.ps1", "Update-EviMarket.ps1", "Register-ShujinTray.ps1",
-         "evi_market_hover.exe", "shujin_lootfilter_tray.exe")
+         "evi_market_hover.exe", "shujin_lootfilter_tray.exe", "shujin_lootfilter.ico")
 EXCLUDED = {"__pycache__", "test", "tests", "site-packages", "ensurepip",
             "idlelib", "turtledemo", "pydoc_data"}
 INSTALL = '''@echo off
@@ -77,7 +77,7 @@ def build_tray(output):
     compiler = pathlib.Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
     subprocess.run([str(compiler), "/nologo", "/optimize+", "/target:winexe", f"/out:{output}",
                     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
-                    str(SOURCE / "ShujinLootfilterTray.cs")], check=True)
+                    f"/win32icon:{SOURCE / 'shujin_lootfilter.ico'}", str(SOURCE / "ShujinLootfilterTray.cs")], check=True)
 
 
 def main():
