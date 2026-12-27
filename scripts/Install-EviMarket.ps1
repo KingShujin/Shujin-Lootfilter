@@ -50,11 +50,31 @@ $ClientLog = (Resolve-Path -LiteralPath $ClientLog).ProviderPath
 $installedApp = Join-Path $state 'App'
 $appDirectories = @($PSScriptRoot, $installedApp)
 $entries = @('evi_market_helper.py', 'evi_price_tooltip.py', 'evi_filter_reload.py')
+$sourceChannel = Join-Path $PSScriptRoot 'release-channel.json'
+$tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-tools'
+$bundledGh = Join-Path $tools 'gh.exe'
+$requiredApp = @('evi_market_helper.py','evi_filter_reload.py','evi_market_hover.exe',
+                 'shujin_lootfilter_tray.exe','shujin_lootfilter.ico','Register-ShujinTray.ps1')
+if (-not $WatcherOnly) {
+    foreach ($file in $requiredApp) {
+        if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $file) -PathType Leaf)) {
+            throw "The installer is missing $file. Extract the entire Windows installer ZIP."
+        }
+    }
+    if (Test-Path -LiteralPath $sourceChannel -PathType Leaf) {
+        foreach ($file in @($bundledGh, (Join-Path $tools 'GitHub-CLI-LICENSE.txt'), (Join-Path $PSScriptRoot 'Update-EviMarket.ps1'))) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                throw 'Private update files are missing. Extract the entire Windows installer ZIP.'
+            }
+        }
+    }
+}
 $oldSettings = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories $appDirectories)
 
 if ($WatcherOnly) {
     $app = $PSScriptRoot
     $python = (Get-Command pythonw.exe).Source
+    $oldSettings | ForEach-Object { Stop-EviMarketProcess $_ }
     Stop-EviMarketTasks @($reloadName, $tooltipName)
     Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }
 } else {
@@ -64,6 +84,7 @@ if ($WatcherOnly) {
     if (-not (Test-Path -LiteralPath (Join-Path $packageRuntime 'pythonw.exe') -PathType Leaf)) {
         throw 'The bundled Windows runtime is missing. Extract the entire ZIP before installing.'
     }
+    $oldSettings | ForEach-Object { Stop-EviMarketProcess $_ }
     Stop-EviMarketTasks @($refreshName, $reloadName, $tooltipName, $updateName, $trayName)
     Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }
     New-Item -ItemType Directory -Path $app,$runtime -Force | Out-Null
@@ -110,13 +131,7 @@ function Register-LocalTask($Name, $Entry, $Arguments, $Repeat, $Executable = $p
 }
 
 if (-not $WatcherOnly) {
-    $sourceChannel = Join-Path $PSScriptRoot 'release-channel.json'
     if (Test-Path -LiteralPath $sourceChannel -PathType Leaf) {
-        $tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-tools'
-        $bundledGh = Join-Path $tools 'gh.exe'
-        if (-not (Test-Path -LiteralPath $bundledGh -PathType Leaf)) {
-            throw 'The private sign-in helper is missing. Extract the entire Windows installer ZIP.'
-        }
         $installedTools = (New-Item -ItemType Directory -Path (Join-Path $state 'ReleaseTools') -Force).FullName
         Copy-Item -LiteralPath $bundledGh,(Join-Path $tools 'GitHub-CLI-LICENSE.txt') -Destination $installedTools -Force
         Copy-Item -LiteralPath $sourceChannel -Destination $app -Force

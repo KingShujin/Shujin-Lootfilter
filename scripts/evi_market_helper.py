@@ -1,4 +1,4 @@
-"""Desktop settings for Evi Market Adaptive in Path of Exile 2."""
+"""Shujin Lootfilter desktop configuration for Path of Exile."""
 
 import ctypes as ct
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +18,7 @@ from evi_native_filter import (IMPORT_MODES,
                                check_game, check_required_sounds, import_native, native_library)
 import evi_poe1_filter as poe1
 from evi_market_http import paused_until
+from evi_rule_editor import CONDITION_FIELDS, ItemRuleDraft
 from evi_row_quotes import lookup_for, refresh_row_quote
 from evi_app_instance import build_identity, window_lease
 from evi_drop_families import basic_currency_names, classify, drop_visibility, families, family_catalog
@@ -91,6 +92,7 @@ class MarketHelper:
         self.root = root
         self.game = game
         self.game_option = tk.StringVar(value=game)
+        self.snapshot_cache = {}
         self.load_workspace()
         self.query = tk.StringVar()
         self.category_filter = tk.StringVar(value="All")
@@ -104,9 +106,13 @@ class MarketHelper:
         self.reload_status = tk.StringVar()
         self.auto_reload = tk.BooleanVar(value=read_json(PREFERENCES).get("enabled", False))
         self.current_item = None
+        self.rule_drafts = {}
+        self.rule_saved = None
+        self.loading_rule = False
+        self.rule_editor_status = tk.StringVar(self.root)
         self.item_mode = tk.StringVar(value="Auto")
         self.item_minimum = tk.StringVar(value="1")
-        self.item_conditions = {field: tk.StringVar() for field in ("ilvl", "quality", "sockets")}
+        self.item_conditions = {field: tk.StringVar() for field in CONDITION_FIELDS}
         self.item_corrupted = tk.StringVar(value="Either")
         self.selected_style = {}
         self.rows = {}
@@ -150,6 +156,9 @@ class MarketHelper:
             self.status.set("Wait for the current filter operation to finish before switching games.")
             self.game_option.set(self.game)
             return
+        self.capture_item_draft()
+        previous_item = self.current_item
+        self.current_item = None
         previous = self.game
         self.game = game
         try:
@@ -158,6 +167,7 @@ class MarketHelper:
             self.game = previous
             self.game_option.set(previous)
             self.load_workspace()
+            self.load_item(previous_item, keep_draft=False)
             self.status.set(f"Could not switch games. {error}")
             return
         self.copied_rows.clear()
@@ -176,7 +186,20 @@ class MarketHelper:
         self.status.set("")
 
     def game_snapshot(self):
-        return poe1.read_snapshot() if self.game == poe1.PROFILE else self.read_snapshot()
+        files = (poe1.PRICES,) if self.game == poe1.PROFILE else (SNAPSHOT_PATH, REFRESH_STATUS_PATH)
+        stamps = []
+        for path in files:
+            try:
+                stat = path.stat()
+                stamps.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
+            except FileNotFoundError:
+                stamps.append(None)
+        last = self.snapshot_cache.get(self.game)
+        if last is not None and last[0] == stamps:
+            return last[1]
+        snapshot = poe1.read_snapshot() if self.game == poe1.PROFILE else self.read_snapshot()
+        self.snapshot_cache[self.game] = stamps, snapshot
+        return snapshot
 
     @staticmethod
     def read_snapshot():
@@ -187,11 +210,20 @@ class MarketHelper:
             return {"league": status["league"], "updated": "", "prices": {}}
         return {"league": DEFAULT_LEAGUE, "updated": "", "prices": {}}
 
+    def close_main(self):
+        self.capture_item_draft()
+        if self.rule_drafts and not messagebox.askyesno(
+                "Discard unsaved item rules?", "You have unsaved item rule changes. Close without saving?",
+                parent=self.root, default="no"):
+            return
+        self.root.destroy()
+
     def configure_window(self):
         self.root.title("Shujin Lootfilter")
         icon = Path(__file__).with_name("shujin_lootfilter.ico")
         if icon.is_file():
             self.root.iconbitmap(default=str(icon))
+        self.root.protocol("WM_DELETE_WINDOW", self.close_main)
         self.root.geometry("1140x760")
         self.root.minsize(980, 715)
         self.root.configure(background=BACKGROUND)
@@ -316,6 +348,7 @@ class MarketHelper:
         self.tree.bind("<Button-3>", self.open_market_menu)
         self.tree.bind("<Shift-F10>", self.open_market_menu)
         self.tree.bind("<Menu>", self.open_market_menu)
+        self.tree.bind("<Return>", self.select_focused_row)
 
         editor = ttk.Frame(content, style="Panel.TFrame", padding=16)
         editor.grid(row=0, column=1, sticky="nsew")
@@ -332,7 +365,6 @@ class MarketHelper:
             drop, textvariable=self.item_mode, values=("Auto", *ITEM_VISIBILITY_MODES.values()),
             state="readonly")
         self.item_mode_input.grid(row=0, column=1, sticky="ew")
-        self.item_mode_input.bind("<<ComboboxSelected>>", lambda _event: self.update_item_controls())
         self.stack_row = ttk.Frame(drop)
         self.stack_row.grid(row=1, columnspan=2, sticky="ew", pady=(8, 0))
         self.minimum_label = ttk.Label(self.stack_row, text="Minimum stack")
@@ -343,14 +375,15 @@ class MarketHelper:
         self.item_rule_hint = ttk.Label(drop, textvariable=self.item_rule_help, style="Muted.TLabel",
                                         wraplength=315, justify="left")
         self.item_rule_hint.grid(row=4, columnspan=2, sticky="w", pady=(6, 0))
-        self.item_minimum.trace_add("write", self.update_item_rule_help)
+        for variable in (self.item_mode, self.item_minimum, self.item_corrupted, *self.item_conditions.values()):
+            variable.trace_add("write", self.item_editor_changed)
         self.condition_button = ttk.Button(drop, text="Conditions…", command=self.toggle_item_conditions)
         self.condition_button.grid(row=2, columnspan=2, sticky="w", pady=(8, 0))
         self.conditions_panel = ttk.Frame(drop)
         self.conditions_panel.grid(row=3, columnspan=2, sticky="ew", pady=(6, 0))
         self.conditions_panel.grid_remove()
-        for row, (field, label) in enumerate((("ilvl", "Item level ≥"), ("quality", "Quality ≥"), ("sockets", "Sockets ≥"))):
-            ttk.Label(self.conditions_panel, text=label).grid(row=row, column=0, sticky="w")
+        for row, (field, (label, _)) in enumerate(CONDITION_FIELDS.items()):
+            ttk.Label(self.conditions_panel, text=f"{label} ≥").grid(row=row, column=0, sticky="w")
             ttk.Entry(self.conditions_panel, textvariable=self.item_conditions[field], width=8).grid(
                 row=row, column=1, padx=10, pady=2, sticky="w")
         ttk.Label(self.conditions_panel, text="Corruption").grid(row=3, column=0, sticky="w")
@@ -358,9 +391,14 @@ class MarketHelper:
                      values=("Either", "Uncorrupted", "Corrupted")).grid(row=3, column=1, padx=10, sticky="w")
         self.item_style_button = ttk.Button(editor, text="Colors & sounds…", command=self.edit_item_style)
         self.item_style_button.grid(row=3, column=0, sticky="ew", pady=(10, 0))
-        self.item_save_button = ttk.Button(editor, text="Save item rule", style="Accent.TButton",
+        actions = ttk.Frame(editor, style="Panel.TFrame")
+        actions.grid(row=4, column=0, sticky="ew", pady=(10, 0))
+        self.item_save_button = ttk.Button(actions, text="Save item rule", style="Accent.TButton",
                                            command=self.save_item_rule)
-        self.item_save_button.grid(row=4, column=0, sticky="e", pady=(10, 0))
+        self.item_save_button.pack(side="right")
+        self.discard_rule_button = ttk.Button(actions, text="Discard changes", command=self.discard_item_draft)
+        ttk.Label(editor, textvariable=self.rule_editor_status, style="PanelMuted.TLabel",
+                  wraplength=315).grid(row=5, column=0, sticky="w", pady=(5, 0))
         footer = ttk.Frame(body)
         footer.pack(fill="x", pady=(11, 0))
         ttk.Label(footer, textvariable=self.status, style="Muted.TLabel",
@@ -431,6 +469,8 @@ class MarketHelper:
                  "No unique quotes in the saved sample" if view == UNIQUE_QUOTES and not self.unique_ranges else
                  "No matching items")
         self.list_count.set(f"{count:,} items" if count else empty)
+        if count and not self.tree.focus():
+            self.tree.focus(self.tree.get_children()[0])
         if current and self.tree.exists(current):
             self.tree.selection_set(current)
         elif current:
@@ -463,6 +503,11 @@ class MarketHelper:
         if mode == "tier":
             return f"Tier {rule['minimum']}+"
         return default
+
+    def select_focused_row(self, _event=None):
+        if key := self.tree.focus():
+            self.load_item(key)
+        return "break"
 
     def select(self, _event):
         selection = self.tree.selection()
@@ -795,21 +840,56 @@ class MarketHelper:
                 rows[key] = name, category, quote, pickup, rank, detail
         return rows
 
-    def load_item(self, name):
+    def draft_key(self, item):
+        return self.game, self.profile_key, item
+
+    def item_draft(self):
+        return ItemRuleDraft(self.item_mode.get(), self.item_minimum.get(),
+                             {field: var.get() for field, var in self.item_conditions.items()},
+                             self.item_corrupted.get(), dict(self.selected_style))
+
+    def capture_item_draft(self):
+        if self.current_item is None or self.rule_saved is None or self.loading_rule:
+            return
+        key = self.draft_key(self.current_item)
+        draft = self.item_draft()
+        if draft != self.rule_saved:
+            self.rule_drafts[key] = draft
+        else:
+            self.rule_drafts.pop(key, None)
+
+    def item_editor_changed(self, *_):
+        if self.loading_rule:
+            return
+        self.capture_item_draft()
+        self.update_item_controls()
+
+    def discard_item_draft(self):
+        self.rule_drafts.pop(self.draft_key(self.current_item), None)
+        self.load_item(self.current_item, keep_draft=False)
+
+    def load_item(self, name, *, keep_draft=True):
+        if keep_draft:
+            self.capture_item_draft()
         self.current_item = name
-        self.selected.set(self.rows[name][0] if name in self.rows else "Filter policy")
+        self.selected.set(self.rows[name][0] if name in self.rows else "Drop rules")
         if name and self.tree.exists(name):
             self.tree.selection_set(name)
             self.tree.see(name)
         rule = item_visibility(self.rules).get(name, {})
-        self.item_mode.set(ITEM_VISIBILITY_MODES.get(rule.get("mode"), "Auto"))
-        self.selected_style = rule.get("style", {})
-        self.item_minimum.set(str(rule.get("value", rule.get("minimum", 0 if name == "Gold" else 1))))
-        for field, var in self.item_conditions.items():
-            var.set(str(rule.get(field, "")))
-        corrupted = rule.get("corrupted")
-        self.item_corrupted.set("Either" if corrupted is None else "Corrupted" if corrupted else "Uncorrupted")
-        if any(field in rule for field in (*self.item_conditions, "corrupted")):
+        self.rule_saved = ItemRuleDraft.from_rule(name, rule) if name is not None else None
+        draft = self.rule_drafts.get(self.draft_key(name)) or ItemRuleDraft.from_rule(name, rule)
+        self.loading_rule = True
+        try:
+            self.item_mode.set(draft.visibility)
+            self.selected_style = draft.style
+            self.item_minimum.set(draft.minimum)
+            for field, var in self.item_conditions.items():
+                var.set(draft.conditions[field])
+            self.item_corrupted.set(draft.corruption)
+        finally:
+            self.loading_rule = False
+        if any(draft.conditions.values()) or draft.corruption != "Either":
             self.conditions_panel.grid()
         else:
             self.conditions_panel.grid_remove()
@@ -834,7 +914,13 @@ class MarketHelper:
             self.condition_button.grid()
         else:
             self.condition_button.grid_remove()
-        self.item_save_button.configure(state="normal" if can_edit else "disabled")
+        dirty = can_edit and self.draft_key(self.current_item) in self.rule_drafts
+        self.item_save_button.configure(state="normal" if dirty else "disabled")
+        if dirty and not self.discard_rule_button.winfo_manager():
+            self.discard_rule_button.pack(side="right", padx=(0, 8))
+        elif not dirty:
+            self.discard_rule_button.pack_forget()
+        self.rule_editor_status.set("Unsaved changes" if dirty else "")
         self.item_style_button.configure(state="normal" if can_edit else "disabled",
                                          text="Colors & sounds… · Custom" if self.selected_style else "Colors & sounds…")
         self.condition_button.configure(state="normal" if can_edit and not stackable else "disabled")
@@ -843,10 +929,10 @@ class MarketHelper:
 
     def update_item_rule_help(self, *_):
         key = self.current_item
-        if key not in basic_currency_names(self.snapshot):
+        mode = self.item_mode.get()
+        if key is None:
             self.item_rule_hint.grid_remove()
             return
-        mode = self.item_mode.get()
         if key == "Gold":
             help_text = ("Hide Gold piles." if mode in ("Hide", "Hide all stacks") else
                          "Show piles with at least this much Gold. Enter 0 to show every pile." if mode == "Minimum stack"
@@ -857,6 +943,9 @@ class MarketHelper:
         if self.rules.get("pickup_floor") and mode in ("Always show", "Minimum stack", "Minimum value"):
             self.item_rule_help.set("The global pickup floor controls this drop. This rule is saved for when the floor is off.")
             self.item_rule_hint.grid()
+            return
+        if key not in basic_currency_names(self.snapshot):
+            self.item_rule_hint.grid_remove()
             return
         help_text = {
             "Auto": "Use the family, market, or imported rules.",
@@ -907,31 +996,13 @@ class MarketHelper:
         if key not in self.rows or not item_filter_identity(key):
             return
         try:
-            mode = next((mode for mode, label in ITEM_VISIBILITY_MODES.items()
-                         if label == self.item_mode.get()), None)
             rules = {**self.rules}
             overrides = item_visibility(rules)
-            if mode is None:
+            rule = self.item_draft().to_rule(key, stackable=self.is_stack_row(key))
+            if rule is None:
                 overrides.pop(key, None)
-                if self.selected_style:
-                    overrides[key] = {"mode": "auto"}
-            elif mode in ("stack", "value"):
-                if not self.is_stack_row(key):
-                    raise ValueError("This item does not support stack rules.")
-                raw = self.item_minimum.get().strip()
-                overrides[key] = ({"mode": mode, "value": money_threshold(raw)} if mode == "value" else
-                                  {"mode": mode, "minimum": bounded_integer(raw, minimum=0 if key == "Gold" else 1)})
             else:
-                overrides[key] = {"mode": mode}
-            if mode and not self.is_stack_row(key):
-                for field, limit in (("ilvl", 100), ("quality", 100), ("sockets", 6)):
-                    value = self.item_conditions[field].get().strip()
-                    if value:
-                        overrides[key][field] = bounded_integer(value, minimum=1, maximum=limit)
-                if self.item_corrupted.get() != "Either":
-                    overrides[key]["corrupted"] = self.item_corrupted.get() == "Corrupted"
-            if self.selected_style:
-                overrides[key]["style"] = self.selected_style
+                overrides[key] = rule
             if overrides:
                 rules["item_visibility"] = overrides
             else:
@@ -941,7 +1012,8 @@ class MarketHelper:
                 self.rebuild()
             else:
                 self.status.set("Item rule is already saved.")
-            self.load_item(key if self.tree.exists(key) else None)
+            self.rule_drafts.pop(self.draft_key(key), None)
+            self.load_item(key if self.tree.exists(key) else None, keep_draft=False)
         except (OSError, ValueError) as error:
             self.status.set(f"Could not save the item rule. {error}")
 
@@ -969,7 +1041,7 @@ class MarketHelper:
 
     def stage_item_style(self, style):
         self.selected_style = style
-        self.update_item_controls()
+        self.item_editor_changed()
         self.status.set("Appearance staged. Select Save item rule to apply it.")
 
     def update_preview(self):
@@ -983,10 +1055,10 @@ class MarketHelper:
                 low, high = self.unique_ranges[self.current_item]
                 if low is not None and high is not None and low != high:
                     details.append(f"Saved range · {low:.4g}–{high:.4g}c")
-            details.append(f"Drop rule · {self.family_pickup(self.current_item, pickup)}")
+            details.append(f"Saved rule · {self.family_pickup(self.current_item, pickup)}")
             self.preview.set("\n".join(details))
         else:
-            self.preview.set("Open Settings to change pickup thresholds and tooltip behavior.")
+            self.preview.set("Select a market item to edit when it drops and how it looks.")
 
     def edit_rules(self, select_equipment=False):
         if self.settings_dialog and self.settings_dialog.winfo_exists():
@@ -1567,7 +1639,7 @@ class MarketHelper:
                 if changed_filter:
                     self.persist_rules(result)
                     self.load_item(self.current_item)
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, KeyError, ElementTree.ParseError, subprocess.SubprocessError) as exc:
                 error.set(f"Could not save settings. {exc}")
                 return
             dialog.destroy()
@@ -1608,6 +1680,14 @@ class MarketHelper:
         desired = {**self.profile, "rules": rules}
         settings = read_settings()
         previous = profile_for(settings, self.profile_key, self.snapshot)["rules"]
+        native_fields = (
+            "native_active", "native_filters", "native_mode",
+            "pickup_floor", "minimum_market_rank", "appearance",
+        )
+        if rules.get("native_active") and any(rules.get(key) != previous.get(key) for key in native_fields):
+            compiler = poe1.cached_filter if self.game == poe1.PROFILE else cached_filter
+            compiled, _ = compiler(self.snapshot, desired, utc_now())
+            check_required_sounds(compiled, game_filter_directory(self.game))
         if previous != rules:
             FilterBackups(self.game, self.profile_key).save_previous(previous)
         settings["profiles"][self.profile_key] = desired
@@ -1623,6 +1703,12 @@ class MarketHelper:
         if self.pending_rebuild is not None:
             self.rebuild_requested_again = True
             return
+        if self.game == "PoE 2":
+            try:
+                self.adopt_market_snapshot(self.game_snapshot())
+            except (OSError, ValueError, KeyError) as error:
+                self.status.set(f"Could not read the current market workspace. {error}")
+                return
         league = self.snapshot["league"]
         self.apply_button.configure(state="disabled")
         self.status.set("Rebuilding with saved prices…")
@@ -1669,6 +1755,31 @@ class MarketHelper:
         else:
             self.reload_status.set("Use Reload Filter in PoE 2.")
 
+    def adopt_market_snapshot(self, snapshot):
+        if self.game == "PoE 2" and snapshot["league"] != self.profile_key:
+            settings_open = self.settings_dialog and self.settings_dialog.winfo_exists()
+            if settings_open or self.pending_rebuild is not None:
+                self.reload_status.set("New league prices are ready. Finish the current settings or filter operation.")
+                return
+            self.capture_item_draft()
+            self.current_item = None
+            self.settings = read_settings()
+            self.profile_key = snapshot["league"]
+            self.profile = profile_for(self.settings, self.profile_key, snapshot)
+            self.rules = self.profile["rules"]
+            self.copied_rows.clear()
+            self.copied_items.clear()
+            self.row_quotes.clear()
+            self.status.set(f"Loaded saved settings for {self.profile_key}.")
+        elif snapshot.get("updated") != self.snapshot.get("updated"):
+            self.row_quotes.clear()
+        elif snapshot.get("settings_revision") == self.snapshot.get("settings_revision"):
+            return
+        self.snapshot = snapshot
+        self.redraw()
+        self.update_market_status()
+        self.update_preview()
+
     def poll_snapshot(self):
         if self.refresh_launcher is not None and self.refresh_launcher.done():
             launch, self.refresh_launcher = self.refresh_launcher, None
@@ -1703,14 +1814,7 @@ class MarketHelper:
         self.update_market_status()
         try:
             snapshot = self.game_snapshot()
-            if (self.game == poe1.PROFILE or snapshot["league"] == self.snapshot["league"]) and any(
-                    snapshot.get(key) != self.snapshot.get(key) for key in ("updated", "settings_revision")):
-                if snapshot.get("updated") != self.snapshot.get("updated"):
-                    self.row_quotes.clear()
-                self.snapshot = snapshot
-                self.redraw()
-                self.update_market_status()
-                self.update_preview()
+            self.adopt_market_snapshot(snapshot)
             if self.pending and self.refresh_launcher is None:
                 previous, requested = self.pending
                 refresh = read_json(REFRESH_STATUS_PATH)
@@ -1762,7 +1866,7 @@ def open_settings_app(smoke, lease=None):
             if helper.game == "PoE 2" and helper.snapshot["prices"]:
                 assert helper.current_item == "Exalted Orb"
                 assert helper.tree.exists("Gemcutter's Prism")
-                assert "Drop rule" in helper.preview.get()
+                assert "Saved rule" in helper.preview.get()
             helper.edit_rules()
             root.update_idletasks()
             root.destroy()
@@ -1774,7 +1878,7 @@ def open_settings_app(smoke, lease=None):
     except (OSError, ValueError, KeyError) as error:
         if smoke:
             raise
-        messagebox.showerror("Evi Market Adaptive",
+        messagebox.showerror("Shujin Lootfilter",
                              f"Could not open the market snapshot or settings.\n\n{error}", parent=root)
         root.destroy()
         return 1
@@ -1794,7 +1898,7 @@ def main():
                           open_settings="--settings" in sys.argv) as lease:
             return open_settings_app(False, lease) if lease else 0
     except OSError as error:
-        ct.windll.user32.MessageBoxW(None, str(error), "Evi Market Adaptive", 0x10)
+        ct.windll.user32.MessageBoxW(None, str(error), "Shujin Lootfilter", 0x10)
         return 1
 
 

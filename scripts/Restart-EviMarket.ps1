@@ -27,6 +27,9 @@ function Stop-EviMarketProcess {
     # A launcher can exit between the CIM query and acquiring the process handle.
     if ([Math]::Abs(($process.StartTime - $Item.CreationDate).TotalSeconds) -gt 2) { return }
     if ($process.CloseMainWindow() -and $process.WaitForExit(1600)) { return }
+    if (-not $process.HasExited -and $Item.CommandLine -match 'evi_market_helper\.py"?(?:\s|$)') {
+        throw 'Shujin Lootfilter is still open. Save or discard unfinished changes, then retry.'
+    }
     if (-not $process.HasExited) {
         $process.Kill()
         if (-not $process.WaitForExit(4000)) { throw "Old Evi Market process $($process.Id) did not exit." }
@@ -82,6 +85,7 @@ try {
     $previous = @(Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories)
     $settings = @($previous | Where-Object { $_.CommandLine -match 'evi_market_helper\.py"?(?:\s|$)' })
     $mode = if ($OpenSettings) { '--settings' }
+    $settings | ForEach-Object { Stop-EviMarketProcess $_ }
     Stop-EviMarketTasks @($tooltip, $reload)
     try {
         Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }

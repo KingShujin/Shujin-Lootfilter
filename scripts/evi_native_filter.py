@@ -111,7 +111,7 @@ def check_required_sounds(body, directory):
                 missing.update(name for name in names.split(";") if not (directory / name).is_file())
     if missing:
         examples = ", ".join(sorted(missing)[:4])
-        raise ValueError(f"Required custom alert files are missing from the PoE 2 filter folder. {examples}")
+        raise ValueError(f"Required custom alert files are missing from the selected game’s filter folder. {examples}")
 
 
 def import_native(path):

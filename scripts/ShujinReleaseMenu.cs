@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -18,6 +19,23 @@ internal sealed class ShujinReleaseMenu : IDisposable
     private readonly Timer timer;
     private string offeredVersion, updateMode;
     private bool disposed, updateBalloon;
+    private DateTime lastResume = DateTime.MinValue;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string windowName);
+
+    private static bool GameOpen()
+    {
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                if (process.ProcessName.StartsWith("PathOfExile", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
 
     internal ShujinReleaseMenu(ContextMenuStrip menu, NotifyIcon icon)
     {
@@ -66,6 +84,12 @@ internal sealed class ShujinReleaseMenu : IDisposable
         bool offer = (mode == "available" || mode == "failed") && version != null && Version.IsMatch(version);
         update.Text = offer ? "Download update " + version + "…" :
             mode == "queued" || mode == "downloading" ? "Software update queued" : "Check for software updates";
+        if (mode == "queued" && DateTime.UtcNow.Subtract(lastResume).TotalSeconds >= 60)
+        {
+            lastResume = DateTime.UtcNow;
+            if (FindWindow(null, Product) == IntPtr.Zero && !GameOpen())
+                StartCheck(false);
+        }
         if (!offer || mode == "failed" || version == offeredVersion)
             return;
         offeredVersion = version;
@@ -143,6 +167,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
         try
         {
             File.WriteAllText(StatePath("approved-release.txt"), version);
+            lastResume = DateTime.UtcNow;
             StartCheck(true);
         }
         catch (Exception error)

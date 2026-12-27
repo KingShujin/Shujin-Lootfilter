@@ -1,6 +1,6 @@
-# Evi Market Adaptive
+# Shujin Lootfilter player guide
 
-The scheduled filter uses the active league price snapshot. Hover and copy tooltips show item and crafting details without making pricing requests. Use the separate Price check window or Exiled Exchange 2 for a manual lookup.
+The scheduled filter uses the active league price snapshot. Hover and copy tooltips show item and crafting details without making pricing requests. Use **Compare copied item** in the Market items context menu or Exiled Exchange 2 for a manual lookup.
 
 ## Strict filter
 
@@ -27,9 +27,9 @@ The filter and market table use the market rarity scale. The name and minimap al
 
 The standalone filter never imports the old template. The updater refreshes every 30 minutes and logs to **LocalAppData → EviMarketFilter → refresh.log**. If a refresh fails, it keeps a recent strict filter for the same league. With no qualifying snapshot or one at least two hours old, it writes a filter with currency and essential drops and resumes resale rules at the next successful refresh.
 
-Open **Evi Market Adaptive** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Compare copied item** from a Market items row. **Refresh all prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. The **Shujin Lootfilter** tray menu can rebuild from saved prices and queue one guarded PoE 2 reload. You can also use **Reload Filter** in-game.
+Open **Shujin Lootfilter** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Compare copied item** from a Market items row. **Refresh all prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. The **Shujin Lootfilter** tray menu can rebuild from saved prices and queue one guarded PoE 2 reload. You can also use **Reload Filter** in-game.
 
-To install on another PC, extract **builds/Evi Market Adaptive Windows.zip** and run **Install.cmd**. The package includes the Windows runtime and generates the standalone filter from scratch.
+To install on another PC, download the Windows installer ZIP from [Releases](https://github.com/KingShujin/Shujin-Lootfilter/releases), extract it, and run **Install.cmd**. The package includes the Windows runtime and generates the standalone filter from scratch.
 
 ## Settings
 
@@ -41,13 +41,13 @@ To install on another PC, extract **builds/Evi Market Adaptive Windows.zip** and
 
 **Save settings** applies the draft and rebuilds changed filter rules. **Cancel** discards the draft. Preview and export use the draft while it is open.
 
-For an individual drop, search **Market items**. Enable **Include unpriced bases** to browse the equipment catalog, or copy an item in PoE 2 and choose **Use copied item** to edit its rule. Choose **Auto**, **Always show**, **Hide**, or **Minimum stack** when applicable. Eligible gear can add item-level, quality, sockets and corruption conditions. **Save item rule** rebuilds using saved quotes. A base row applies to all native rarities, while a unique base row applies to all unique variants of that base. A leveled uncut gem row targets that level.
+For an individual drop, search **Market items**. Enable **Include unpriced bases** to browse the equipment catalog, or copy an item in PoE 2 and choose **Use copied item** to edit its rule. Choose **Auto**, **Always show**, **Hide**, or **Minimum stack** when applicable. Eligible gear can add item-level, quality, sockets and corruption conditions. **Save item rule** applies the current item’s changes and rebuilds using saved quotes. You can browse other items and return to an unsaved edit during the same session. A base row applies to all native rarities, while a unique base row applies to all unique variants of that base. A leveled uncut gem row targets that level.
 
 Quest rules take priority. Individual overrides come next, then slot rules or all-gear defaults, then automatic market and essential drop rules. Slot and all-gear Show rules preserve applicable market alerts. Reload remains restricted to the hideout when the auto-reload helper is enabled.
 
 ## Choose your game
 
-Use the game selector at the top of Evi Market Adaptive. Each game has its own saved filter library, item rules, output folder and price cache. Select **Evi Market Adaptive** in the options of the matching game. Changing the workspace does not change the filter selected in either game.
+Use the game selector at the top of Shujin Lootfilter. Each game has its own saved filter library, item rules, output folder and price cache. Select **Shujin** in the options of the matching game. Changing the workspace does not change the filter selected in either game.
 
 - **PoE 2** keeps the scheduled refresh and hideout reload workflow.
 - **PoE 1** writes to Windows **Documents → My Games → Path of Exile**. Use **Refresh all prices** to download the current challenge league's exchange quotes, or set an economy league under **Settings → Market** and refresh. Market priority covers supported exchange categories such as currency, cards, fragments and scarabs. Use the game's **Reload Filter** button after saving.
@@ -96,7 +96,7 @@ Right-click a row, or press **Shift+F10** on a selected row. **Set visibility** 
 ## Import a filter or style a drop
 
 - Open **Settings → Filters & backups → Filter sources → Import .filter**. Select a filter for the current game from disk, then preview it or save. Import keeps the rule order and snapshots local includes. The source file stays intact. **Edit rule source** edits the saved copy and can search the rule text.
-- **Imported rules** uses the imported filter with Evi's quest protection and personal rules. **Market + imported rules** puts Evi's priced rules ahead of imported rules. Select **Evi Market Adaptive** to return to the native Evi policy. The helper continues writing the same selectable **Evi Market Adaptive** entry in the chosen game.
+- **Imported rules** uses the imported filter with Evi's quest protection and personal rules. **Market + imported rules** puts Evi's priced rules ahead of imported rules. Select **Shujin** as the source to return to the built-in filter. Both in-game filter names continue to receive your saved rules.
 - Select an item in **Market items** and open **Colors & sounds**. Use **Label** for colors and font size, **Sound** for game alerts and custom audio, and **Map markers** for icons and beams. **Play preview** auditions an alert at the selected volume. Stop is available during playback, and closing the editor stops playback. Apply the appearance and then **Save item rule**. With visibility set to **Auto**, the style follows the selected filter's existing visibility rules. Use **None** to disable an alert, beam or icon, or leave a field blank to inherit it.
 - Use **Browse** to select a clip. The app can copy a clip from outside the game folder into **Evi Alerts** after confirmation. You can also enter a path relative to the current game's filter folder. Built-in alert samples are cached after the first preview. Windows plays WAV and MP3 directly. OGG playback depends on the available decoder. Optional item sounds can use a built-in fallback. If an imported filter requires a missing sound, the previous generated filter stays on disk and the app reports the missing file.
 - Preview can match common copied-item conditions and use an optional area level. If the clipboard does not include a condition's data, preview reports what is missing. A downloaded .filter imports its playable rules and styling. FilterBlade's account saves, editor sections and hosted sync use a separate format and service.
@@ -113,7 +113,7 @@ Use [Restart-EviMarket.ps1](scripts/Restart-EviMarket.ps1) after a source update
 
 ## Item tooltip
 
-The popup follows the game tooltip and accounts for rune and comparison panes. It preserves the native PoE rarity border, item details, rune effects, visible affixes, and tracked craft outcomes. Quest items use green. Hover and item copy use game text or local OCR. They make no price requests and show no exchange estimates or craft costs. The separate Price check window still supports explicit comparables.
+The popup follows the game tooltip and accounts for rune and comparison panes. It preserves the native PoE rarity border, item details, rune effects, visible affixes, and tracked craft outcomes. Quest items use green. Hover and item copy use game text or local OCR. They make no price requests and show no exchange estimates or craft costs. Use **Compare copied item** from a Market items row for explicit comparisons.
 
 ## Craft advice
 
