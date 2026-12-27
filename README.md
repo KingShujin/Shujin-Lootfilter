@@ -30,7 +30,7 @@ Run **Shujin-Lootfilter-Setup.exe** to install. If Shujin Lootfilter is already 
 | **Refresh price** on a right-clicked row | Checks the selected item or market category. |
 | **Compare copied item** on a right-clicked row | Opens the PoE 2 price checker for item text copied in-game. |
 
-The app checks PoE 2 market prices on a 30-minute schedule. Windows notifications are reserved for new stable app releases. Updates use public GitHub downloads in v1.0.5 and later.
+The app checks PoE 2 market prices on a 30-minute schedule. App update checks run in the background. Windows notifications are reserved for new stable app releases. Updates use public GitHub downloads in v1.0.5 and later.
 
 ## Make it yours
 

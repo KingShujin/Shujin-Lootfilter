@@ -48,6 +48,7 @@ try {
     }
     $programs = [Environment]::GetFolderPath('Programs')
     foreach ($path in @((Join-Path $programs 'Shujin Lootfilter.lnk'), (Join-Path $state 'Update-EviMarket.ps1'),
+                       (Join-Path $state 'ShujinUpdateLauncher.exe'),
                        (Join-Path $state 'software-update.json'), (Join-Path $state 'approved-release.txt'),
                        (Join-Path $state 'offered-release.txt'), (Join-Path $state 'Uninstall-Shujin.ps1'))) {
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }

@@ -10,7 +10,6 @@ using System.Windows.Forms;
 internal sealed class ShujinReleaseMenu : IDisposable
 {
     private const string Product = "Shujin Lootfilter";
-    private const string TaskName = "Shujin Lootfilter - Stable Updates";
     private const string CheckLabel = "Check for app updates";
     private static readonly Regex Version = new Regex(@"^v(0|[1-9]\d{0,6})(\.(0|[1-9]\d{0,6})){2}$");
     private readonly string state = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "EviMarketFilter");
@@ -47,7 +46,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
         timer = new Timer { Interval = 3000 };
         timer.Tick += (sender, args) => Poll();
         timer.Start();
-        StartCheck(false);
+        StartCheck(false, true);
     }
 
     private string StatePath(string name)
@@ -115,17 +114,13 @@ internal sealed class ShujinReleaseMenu : IDisposable
         }
     }
 
-    private void StartCheck(bool showErrors)
+    private void StartCheck(bool showErrors, bool initialize = false)
     {
         if (!File.Exists(StatePath("Update-EviMarket.ps1")))
             return;
         try
         {
-            using (Process.Start(new ProcessStartInfo("schtasks.exe", "/Run /TN \"" + TaskName + "\"")
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false
-            })) { }
+            ShujinBackgroundUpdate.Start(initialize);
         }
         catch (Exception error)
         {

@@ -64,7 +64,8 @@ if (-not $WatcherOnly) {
         }
     }
     if ((Test-Path -LiteralPath $sourceChannel -PathType Leaf) -and
-        -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -PathType Leaf)) {
+        (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -PathType Leaf) -or
+         -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Repair-ShujinUpdateTask.ps1') -PathType Leaf))) {
         throw 'The updater is missing. Extract the entire Windows installer ZIP.'
     }
 }
@@ -88,7 +89,7 @@ if ($WatcherOnly) {
     Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }
     New-Item -ItemType Directory -Path $app,$runtime -Force | Out-Null
     Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.py' -File | Copy-Item -Destination $app -Force
-    foreach ($file in @('evi_market_hover.exe','shujin_lootfilter_tray.exe','shujin_lootfilter.ico','Restart-EviMarket.ps1','Register-ShujinTray.ps1')) {
+    foreach ($file in @('evi_market_hover.exe','shujin_lootfilter_tray.exe','shujin_lootfilter.ico','Restart-EviMarket.ps1','Register-ShujinTray.ps1','Repair-ShujinUpdateTask.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $app -Force
     }
     Get-ChildItem -LiteralPath $packageRuntime | Copy-Item -Destination $runtime -Recurse -Force
@@ -98,13 +99,9 @@ if ($WatcherOnly) {
 
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 function Register-LocalTask($Name, $Entry, $Arguments, $Repeat, $Executable = $python) {
-    $script = if ([IO.Path]::IsPathRooted($Entry)) { $Entry } else { Join-Path $app $Entry }
     $program = [Security.SecurityElement]::Escape($Executable)
-    $taskArgs = if ($Executable -eq $python) {
-        [Security.SecurityElement]::Escape('"' + $script + '" ' + $Arguments)
-    } else {
-        [Security.SecurityElement]::Escape('-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '"')
-    }
+    $commandArgs = if ($Entry) { '"' + (Join-Path $app $Entry) + '" ' + $Arguments } else { $Arguments }
+    $taskArgs = [Security.SecurityElement]::Escape($commandArgs)
     $triggers = "<LogonTrigger><Enabled>true</Enabled><UserId>$sid</UserId></LogonTrigger>"
     if ($Repeat) {
         $start = (Get-Date).AddMinutes(30).ToString('yyyy-MM-ddTHH:mm:ss')
@@ -134,8 +131,11 @@ if (-not $WatcherOnly) {
         Copy-Item -LiteralPath $sourceChannel -Destination $app -Force
         $updater = Join-Path $state 'Update-EviMarket.ps1'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -Destination $updater -Force
-        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        Register-LocalTask $updateName $updater '' $true $powershell
+        $launcher = Join-Path $state 'ShujinUpdateLauncher.exe'
+        if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+            Copy-Item -LiteralPath (Join-Path $app 'shujin_lootfilter_tray.exe') -Destination $launcher
+        }
+        Register-LocalTask $updateName '' '--check-app-update' $true $launcher
     }
     $argsRefresh = '--directory "' + $GameDirectory + '" --league "' + $League.Replace('"', '') + '"'
     Register-LocalTask $refreshName 'refresh_market_filter.py' $argsRefresh $true

@@ -107,6 +107,37 @@ try {
     & (Join-Path $installer 'runtime\python.exe') (Join-Path $temp 'evi_market_helper.py') --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime smoke test failed.' }
     if (Test-Path -LiteralPath (Join-Path $installer 'release-tools')) { throw 'Public installer still bundles private sign-in tools.' }
+    $repair = Join-Path $temp 'Repair-ShujinUpdateTask.ps1'
+    . $repair
+    $oldLocalAppData = $env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA = Join-Path $temp 'UpdateFixture'
+        $state = (New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'EviMarketFilter') -Force).FullName
+        $script = Join-Path $state 'Update-EviMarket.ps1'
+        $oldAction = [pscustomobject]@{
+            Execute = 'powershell.exe'
+            Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '"'
+        }
+        if (-not (Get-ShujinLegacyUpdateAction @{Actions=@($oldAction)} $script)) {
+            throw 'The installed legacy task would not be migrated.'
+        }
+        if (Get-ShujinLegacyUpdateAction @{Actions=@($oldAction)} (Join-Path $state 'Other.ps1')) {
+            throw 'The migration accepted an unrelated task action.'
+        }
+        @'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Probe { [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); }'
+if ([Probe]::GetConsoleWindow() -ne [IntPtr]::Zero) { exit 71 }
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'background-check.ok'), 'no console')
+'@ | Set-Content -LiteralPath $script -Encoding Ascii
+        $launcher = Join-Path $state 'ShujinUpdateLauncher.exe'
+        Copy-Item -LiteralPath (Join-Path $temp 'shujin_lootfilter_tray.exe') -Destination $launcher
+        $worker = Start-Process -FilePath $launcher -ArgumentList '--check-app-update' -PassThru -Wait
+        if ($worker.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $state 'background-check.ok'))) {
+            throw 'The background updater did not run without a Windows console.'
+        }
+    } finally {
+        $env:LOCALAPPDATA = $oldLocalAppData
+    }
     & (Join-Path $PSScriptRoot 'Test-ShujinTray.ps1') -App $temp -Python (Join-Path $installer 'runtime\pythonw.exe')
     Write-Host 'Verified installer options, bundled runtime, signed assets, version ordering, and unsafe ZIP rejection.'
 } finally {

@@ -22,6 +22,10 @@ internal sealed class LootfilterTray : ApplicationContext
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length == 1 && (args[0] == ShujinBackgroundUpdate.CheckArgument ||
+                                 args[0] == ShujinBackgroundUpdate.InitializeArgument))
+            return ShujinBackgroundUpdate.Run(args[0] == ShujinBackgroundUpdate.InitializeArgument);
+
         if (args.Length != 3 || !File.Exists(args[0]) || !Directory.Exists(args[1]) ||
             String.IsNullOrWhiteSpace(args[2]))
             return 2;

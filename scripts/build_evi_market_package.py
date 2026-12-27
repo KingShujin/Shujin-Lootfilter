@@ -15,7 +15,8 @@ SOURCE = pathlib.Path(__file__).resolve().parent
 FILES = ("evi_rule_editor.py", "evi_filter_backups.py", "evi_row_quotes.py", "evi_market_http.py", "evi_app_instance.py", "evi_equipment_panel.py", "evi_drop_panel.py", "evi_drop_families.py", "evi_alert_preview.py", "evi_item_appearance.py", "evi_poe1_filter.py", "evi_native_filter.py", "evi_market_helper.py", "market_currency_settings.py", "refresh_market_filter.py",
          "evi_filter_reload.py", "evi_price_tooltip.py", "evi_item_pricing.py",
          "evi_craft_advice.py", "evi_craft_targets.py", "evi_base_opportunities.py",
-         "evi_craft_results.py", "evi_loot_policy.py", "Install-EviMarket.ps1", "Restart-EviMarket.ps1", "Update-EviMarket.ps1", "Register-ShujinTray.ps1",
+         "evi_craft_results.py", "evi_loot_policy.py", "Install-EviMarket.ps1", "Restart-EviMarket.ps1", "Update-EviMarket.ps1",
+         "Register-ShujinTray.ps1", "Repair-ShujinUpdateTask.ps1",
          "evi_market_hover.exe", "shujin_lootfilter_tray.exe", "shujin_lootfilter.ico")
 EXCLUDED = {"__pycache__", "test", "tests", "site-packages", "ensurepip",
             "idlelib", "turtledemo", "pydoc_data"}
@@ -79,7 +80,7 @@ def build_tray(output):
     subprocess.run([str(compiler), "/nologo", "/optimize+", "/target:winexe", f"/out:{output}",
                     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
                     "/reference:System.Web.Extensions.dll", f"/win32icon:{SOURCE / 'shujin_lootfilter.ico'}", str(SOURCE / "ShujinLootfilterTray.cs"),
-                    str(SOURCE / "ShujinReleaseMenu.cs")], check=True)
+                    str(SOURCE / "ShujinReleaseMenu.cs"), str(SOURCE / "ShujinBackgroundUpdate.cs")], check=True)
 
 
 def build_setup(package, version, scratch):
