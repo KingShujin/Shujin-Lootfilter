@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 internal static class ShujinBackgroundUpdate
@@ -12,6 +13,7 @@ internal static class ShujinBackgroundUpdate
 
     internal static void Start(bool initialize)
     {
+        RefreshUpdaterScript();
         // Keep the running launcher outside App so the updater can replace App.
         var launcher = Path.Combine(State, "ShujinUpdateLauncher.exe");
         if (!File.Exists(launcher))
@@ -31,6 +33,27 @@ internal static class ShujinBackgroundUpdate
             UseShellExecute = false,
             CreateNoWindow = true
         })) { }
+    }
+
+    private static void RefreshUpdaterScript()
+    {
+        var installed = Path.Combine(State, "App", "Update-EviMarket.ps1");
+        var active = Path.Combine(State, "Update-EviMarket.ps1");
+        if (!File.Exists(installed))
+            return;
+        var contents = File.ReadAllBytes(installed);
+        if (File.Exists(active) && contents.SequenceEqual(File.ReadAllBytes(active)))
+            return;
+        var staged = active + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(staged, contents);
+            if (File.Exists(active))
+                File.Replace(staged, active, null);
+            else
+                File.Move(staged, active);
+        }
+        finally { if (File.Exists(staged)) File.Delete(staged); }
     }
 
     internal static ProcessStartInfo PowerShell(string script)

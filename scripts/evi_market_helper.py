@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from math import ceil
 from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -219,6 +220,34 @@ class MarketHelper:
             return
         self.root.destroy()
 
+    def check_update_handoff(self):
+        if not Path(__file__).with_name("release-channel.json").is_file():
+            return False
+        state = SETTINGS_PATH.parent
+        status = read_json(state / "software-update.json")
+        if status.get("mode") not in ("queued", "downloading"):
+            return False
+        self.capture_item_draft()
+        ready = not (
+            self.rule_drafts or self.pending or self.pending_rebuild is not None
+            or self.pending_quote is not None or self.root.tk.call("grab", "current", self.root._w)
+            or (self.settings_dialog and self.settings_dialog.winfo_exists())
+        )
+        request = read_json(state / "app-update-close.json")
+        expires = request.get("expires")
+        if (ready and request.get("pid") == os.getpid() and request.get("version") == status.get("version")
+                and isinstance(expires, (float, int)) and utc_now().timestamp() < expires):
+            self.root.destroy()
+            return True
+        path = state / "app-update-window.json"
+        report = {"pid": os.getpid(), "version": status.get("version"), "ready": ready}
+        if report != read_json(path):
+            try:
+                atomic_write(path, json.dumps(report) + "\n")
+            except OSError:
+                pass
+        return False
+
     def configure_window(self):
         self.root.title("Shujin Lootfilter")
         icon = Path(__file__).with_name("shujin_lootfilter.ico")
@@ -280,6 +309,9 @@ class MarketHelper:
         header = ttk.Frame(body)
         header.pack(fill="x")
         ttk.Label(header, text="Shujin Lootfilter", style="Header.TLabel").pack(side="left")
+        installed_version = read_json(Path(__file__).with_name("release-channel.json")).get("version")
+        if installed_version:
+            ttk.Label(header, text=installed_version, style="Muted.TLabel").pack(side="left", padx=(8, 0))
         game_picker = ttk.Combobox(header, textvariable=self.game_option, values=(poe1.PROFILE, "PoE 2"),
                                    state="readonly", width=10)
         game_picker.pack(side="right")
@@ -1857,7 +1889,8 @@ class MarketHelper:
         except (OSError, ValueError, KeyError):
             if self.pending and (utc_now() - self.pending[1]).total_seconds() >= 240:
                 self.finish_refresh("Refresh status unavailable. Saved prices are still displayed.")
-        self.root.after(1800, self.poll_snapshot)
+        if not self.check_update_handoff():
+            self.root.after(1800, self.poll_snapshot)
 
     def finish_refresh(self, message):
         self.pending = None

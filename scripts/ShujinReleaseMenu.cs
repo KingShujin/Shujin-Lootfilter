@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
-using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -16,12 +15,10 @@ internal sealed class ShujinReleaseMenu : IDisposable
     private readonly ToolStripMenuItem update;
     private readonly NotifyIcon icon;
     private readonly Timer timer;
+    private readonly Action openApp;
     private string offeredVersion, updateMode;
     private bool updateBalloon;
     private DateTime lastResume = DateTime.MinValue;
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindow(string className, string windowName);
 
     private static bool GameOpen()
     {
@@ -36,9 +33,10 @@ internal sealed class ShujinReleaseMenu : IDisposable
         return false;
     }
 
-    internal ShujinReleaseMenu(ContextMenuStrip menu, NotifyIcon icon)
+    internal ShujinReleaseMenu(ContextMenuStrip menu, NotifyIcon icon, Action openApp)
     {
         this.icon = icon;
+        this.openApp = openApp;
         update = new ToolStripMenuItem(CheckLabel, null, OnUpdate);
         menu.Items.Insert(menu.Items.Count - 1, update);
         menu.Items.Insert(menu.Items.Count - 1, new ToolStripSeparator());
@@ -77,6 +75,8 @@ internal sealed class ShujinReleaseMenu : IDisposable
             return;
         status.TryGetValue("version", out version);
         updateMode = mode;
+        if (mode == "current" && version != null && Version.IsMatch(version))
+            ReopenUpdatedApp(version);
         bool offer = (mode == "available" || mode == "failed") && version != null && Version.IsMatch(version);
         update.Text = offer ? "Download app update " + version + "…" :
             mode == "queued" || mode == "downloading" ? "App update queued" :
@@ -84,7 +84,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
         if (mode == "queued" && DateTime.UtcNow.Subtract(lastResume).TotalSeconds >= 60)
         {
             lastResume = DateTime.UtcNow;
-            if (FindWindow(null, Product) == IntPtr.Zero && !GameOpen())
+            if (!GameOpen())
                 StartCheck(false);
         }
         if (!offer || mode == "failed" || version == offeredVersion)
@@ -103,6 +103,23 @@ internal sealed class ShujinReleaseMenu : IDisposable
         icon.BalloonTipText = "Click to download, or choose Download app update from the tray.";
         icon.BalloonTipIcon = ToolTipIcon.Info;
         icon.ShowBalloonTip(7000);
+    }
+
+    private void ReopenUpdatedApp(string version)
+    {
+        var choice = StatePath("approved-release.txt");
+        var opened = StatePath("opened-release.txt");
+        try
+        {
+            if (!File.Exists(choice) || File.ReadAllText(choice).Trim() != version ||
+                !File.Exists(StatePath(Path.Combine("App.previous", "release-channel.json"))) ||
+                (File.Exists(opened) && File.ReadAllText(opened).Trim() == version))
+                return;
+            File.WriteAllText(opened, version);
+            openApp();
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private void OnBalloonClicked(object sender, EventArgs args)
@@ -140,7 +157,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
         }
         if (mode == "queued" || mode == "downloading")
         {
-            MessageBox.Show("Your update will install when PoE and the main app window are closed.", Product);
+            MessageBox.Show("Your update will install after PoE closes. Save or close any open filter settings first.", Product);
             return;
         }
         if ((mode != "available" && mode != "failed") || !status.TryGetValue("version", out version) || !Version.IsMatch(version))
@@ -148,7 +165,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
             StartCheck(true);
             return;
         }
-        if (MessageBox.Show("Download Shujin Lootfilter " + version + "? The update installs once PoE and the main app window are closed.",
+        if (MessageBox.Show("Download Shujin Lootfilter " + version + "? After PoE closes, the installer can restart Shujin if there are no unsaved changes.",
                             Product, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         try

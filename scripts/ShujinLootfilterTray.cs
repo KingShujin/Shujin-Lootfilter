@@ -71,7 +71,7 @@ internal sealed class LootfilterTray : ApplicationContext
         };
         icon.DoubleClick += (sender, args) => OpenSettings(false);
         if (File.Exists(Path.Combine(app, "release-channel.json")))
-            releases = new ShujinReleaseMenu(menu, icon);
+            releases = new ShujinReleaseMenu(menu, icon, () => OpenSettings(false));
     }
 
     private static string Quote(string argument)

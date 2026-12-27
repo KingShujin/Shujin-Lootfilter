@@ -63,6 +63,18 @@ try {
         if (-not (Test-Path -LiteralPath $filter) -or $request.filter -ne $filter -or -not $request.id) {
             throw 'The native tray action did not publish and queue the filter.'
         }
+        if ($releaseMenu) {
+            $script:reopenCount = 0
+            $callback = [Action]{ $script:reopenCount++ }
+            $releaseMenu.GetType().GetField('openApp', [Reflection.BindingFlags]'Instance,NonPublic').SetValue($releaseMenu, $callback)
+            $previous = (New-Item -ItemType Directory -Path (Join-Path $state 'App.previous')).FullName
+            '{"version":"v9.1.1"}' | Set-Content -LiteralPath (Join-Path $previous 'release-channel.json') -Encoding ascii
+            'v9.1.2' | Set-Content -LiteralPath (Join-Path $state 'approved-release.txt') -Encoding ascii
+            '{"mode":"current","version":"v9.1.2"}' | Set-Content -LiteralPath (Join-Path $state 'software-update.json') -Encoding ascii
+            $poll.Invoke($releaseMenu, @())
+            $poll.Invoke($releaseMenu, @())
+            if ($script:reopenCount -ne 1) { throw 'The tray did not reopen the updated app exactly once.' }
+        }
         $shujin = Join-Path $game 'Shujin.filter'
         if (Test-Path -LiteralPath $shujin) {
             throw 'The native tray action created an obsolete Shujin filter alias.'

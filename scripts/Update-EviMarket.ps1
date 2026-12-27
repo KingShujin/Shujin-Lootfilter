@@ -146,6 +146,32 @@ function Get-StableUpdate($Release, [version]$Installed) {
     }
 }
 
+function Test-UpdateWindowReady([string]$Path, [int]$ProcessId, [string]$Tag) {
+    try {
+        $report = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json
+        return $report.pid -eq $ProcessId -and $report.version -ceq $Tag -and $report.ready -eq $true
+    } catch { return $false }
+}
+
+function Request-UpdateWindowClose([string]$Path, $Window, [string]$Tag) {
+    $process = Get-Process -Id $Window.ProcessId -ErrorAction SilentlyContinue
+    if (-not $process) { return $true }
+    try {
+        if ([Math]::Abs(($process.StartTime - $Window.CreationDate).TotalSeconds) -gt 2) { return $false }
+        $request = @{pid=$process.Id;version=$Tag;expires=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 8}
+        [IO.File]::WriteAllText("$Path.tmp", ($request | ConvertTo-Json -Compress))
+        if (Test-Path -LiteralPath $Path) {
+            [IO.File]::Replace("$Path.tmp", $Path, [NullString]::Value)
+        } else {
+            [IO.File]::Move("$Path.tmp", $Path)
+        }
+        return $process.WaitForExit(7500)
+    } finally {
+        $process.Dispose()
+        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $state = Join-Path $env:LOCALAPPDATA 'EviMarketFilter'
@@ -165,6 +191,9 @@ $notification = Join-Path $state 'software-update.json'
 $approval = Join-Path $state 'approved-release.txt'
 $offer = ''
 $installing = $false
+$reopen = $false
+$windowReport = Join-Path $state 'app-update-window.json'
+$windowRequest = Join-Path $state 'app-update-close.json'
 try {
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { return }
@@ -190,8 +219,10 @@ try {
         return
     }
     Write-UpdateStatus $notification 'queued' $tag
-    if ((Test-EviGameOpen) -or
-        @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app)).Count) { return }
+    if (Test-EviGameOpen) { return }
+    $settingsWindows = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app))
+    if ($settingsWindows.Count -gt 1 -or ($settingsWindows.Count -eq 1 -and
+        -not (Test-UpdateWindowReady $windowReport $settingsWindows[0].ProcessId $tag))) { return }
     $installing = $true
     Write-UpdateStatus $notification 'downloading' $tag
     $stage = Join-Path $state ('Update-' + [guid]::NewGuid().ToString('N'))
@@ -223,7 +254,19 @@ try {
         throw 'The update did not pass its startup check before the deadline.'
     }
     if ($probe.ExitCode -ne 0) { throw 'The update failed its startup check.' }
-    if ((Test-EviGameOpen) -or @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app)).Count) {
+    if (Test-EviGameOpen) {
+        Write-UpdateStatus $notification 'queued' $tag
+        return
+    }
+    $settingsWindows = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app))
+    if ($settingsWindows.Count -gt 1 -or ($settingsWindows.Count -eq 1 -and
+        (-not (Test-UpdateWindowReady $windowReport $settingsWindows[0].ProcessId $tag) -or
+         -not (Request-UpdateWindowClose $windowRequest $settingsWindows[0] $tag)))) {
+        Write-UpdateStatus $notification 'queued' $tag
+        return
+    }
+    $reopen = $settingsWindows.Count -eq 1
+    if (Test-EviGameOpen) {
         Write-UpdateStatus $notification 'queued' $tag
         return
     }
@@ -252,6 +295,7 @@ try {
         throw
     }
     Write-UpdateStatus $notification 'current' $tag
+    if ($trayRunning) { $reopen = $false }
     Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) Installed $tag."
 } catch {
     if ($installing) { Write-UpdateStatus $notification 'failed' $offer }
@@ -265,4 +309,7 @@ try {
     }
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
+    if ($reopen -and (Test-Path -LiteralPath (Join-Path $app 'evi_market_helper.py') -PathType Leaf)) {
+        Start-EviMarketSettings -Python $python -App $app
+    }
 }

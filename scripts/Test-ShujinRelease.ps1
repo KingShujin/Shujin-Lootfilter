@@ -135,6 +135,38 @@ if ([Probe]::GetConsoleWindow() -ne [IntPtr]::Zero) { exit 71 }
         if ($worker.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $state 'background-check.ok'))) {
             throw 'The background updater did not run without a Windows console.'
         }
+        $windowProbe = Join-Path $temp 'test-window-handoff.py'
+        @'
+import tkinter as tk
+from evi_market_helper import MarketHelper
+
+root = tk.Tk()
+root.withdraw()
+app = MarketHelper(root)
+root.mainloop()
+'@ | Set-Content -LiteralPath $windowProbe -Encoding Ascii
+        Write-UpdateStatus (Join-Path $state 'software-update.json') 'downloading' 'v99.0.0'
+        $report = Join-Path $state 'app-update-window.json'
+        $request = Join-Path $state 'app-update-close.json'
+        $window = Start-Process -FilePath (Join-Path $installer 'runtime\pythonw.exe') -ArgumentList ('"' + $windowProbe + '"') -PassThru
+        try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(12)
+            do {
+                if (Test-UpdateWindowReady $report $window.Id 'v99.0.0') { break }
+                Start-Sleep -Milliseconds 150
+            } while ([DateTime]::UtcNow -lt $deadline -and -not $window.HasExited)
+            if (-not (Test-UpdateWindowReady $report $window.Id 'v99.0.0')) {
+                throw 'The idle settings window did not signal that it was ready for replacement.'
+            }
+            $target = Get-CimInstance Win32_Process -Filter "ProcessId = $($window.Id)"
+            if (-not (Request-UpdateWindowClose $request $target 'v99.0.0') -or -not $window.WaitForExit(3000)) {
+                throw 'The updater did not close its settings window cleanly.'
+            }
+            if (Test-Path -LiteralPath $request) { throw 'The close request was left behind.' }
+        } finally {
+            if (-not $window.HasExited) { $window.Kill() }
+            $window.Dispose()
+        }
     } finally {
         $env:LOCALAPPDATA = $oldLocalAppData
     }

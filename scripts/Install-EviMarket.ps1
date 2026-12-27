@@ -131,6 +131,7 @@ if (-not $WatcherOnly) {
         Copy-Item -LiteralPath $sourceChannel -Destination $app -Force
         $updater = Join-Path $state 'Update-EviMarket.ps1'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -Destination $updater -Force
+        Copy-Item -LiteralPath $updater -Destination $app -Force
         $launcher = Join-Path $state 'ShujinUpdateLauncher.exe'
         if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
             Copy-Item -LiteralPath (Join-Path $app 'shujin_lootfilter_tray.exe') -Destination $launcher
