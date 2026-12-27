@@ -15,7 +15,7 @@ Run **Shujin-Lootfilter-Setup.exe** to install. If Shujin Lootfilter is already 
 ## Quick start
 
 1. **Install.** Run **Shujin-Lootfilter-Setup.exe** and select your PoE 2 client log if prompted. The installer includes its own Python runtime.
-2. **Select the filter.** In PoE 2, go to **Options → Game → Item Filter** and choose **Shujin**. **Evi Market Adaptive** is a synced copy for existing installs.
+2. **Select the filter.** In PoE 2, go to **Options → Game → Item Filter** and choose **Evi Market Adaptive**. Starting in v1.0.8, this follows the published preset using your league's prices.
 3. **Open the app.** Double-click the Shujin icon in the Windows notification area, or launch **Shujin Lootfilter** from Start.
 4. **Software updates.** Install v1.0.5 or later once to enable public updates. The tray offers new stable releases for download. Approved updates install when PoE and the app window are closed.
 
@@ -43,8 +43,8 @@ The app checks PoE 2 market prices on a 30-minute schedule. App update checks ru
 
 | What you see | What to check |
 | --- | --- |
-| No filter in the game menu | Finish installing or use **Rebuild filter**, then look for **Shujin** under **Options → Game**. |
-| Filter rebuilt but still looks old | Select **Shujin** and enter your hideout with PoE 2 in the foreground and chat closed. PoE 1 uses the game's Reload Filter button. |
+| No filter in the game menu | Finish installing or use **Rebuild filter**, then look for **Evi Market Adaptive** under **Options → Game**. |
+| Filter rebuilt but still looks old | Select **Evi Market Adaptive** and enter your hideout with PoE 2 in the foreground and chat closed. PoE 1 uses the game's Reload Filter button. |
 | Prices are still unchanged | Check the latest price timestamp. The app can reuse a recent sample or show the last good prices during a cooldown. |
 | App update check failed | Make sure GitHub is reachable, then choose **Retry app update check** in the tray. |
 | The tray icon seems missing | Check the hidden-icons arrow in the Windows notification area. |

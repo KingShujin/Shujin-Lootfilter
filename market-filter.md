@@ -4,7 +4,7 @@ The scheduled filter uses the active league price snapshot. Hover and copy toolt
 
 ## Strict filter
 
-Select **Shujin** or **Evi Market Adaptive** in PoE 2 under **Options → Game**.
+Select **Evi Market Adaptive** in PoE 2 under **Options → Game**. The app applies the published rules using your league's prices and keeps the last good copy if the preset is unavailable. Other installed filters remain selectable.
 
 The filter and market table use the market rarity scale. The name and minimap alert show market rank. Gear ground labels use a bright border and dark tinted background for native PoE rarity. Normal is white, Magic is blue, Rare is yellow, and Unique is copper. Currency keeps its market border.
 
@@ -47,7 +47,7 @@ Quest rules take priority. Individual overrides come next, then slot rules or al
 
 ## Choose your game
 
-Use the game selector at the top of Shujin Lootfilter. Each game has its own saved filter library, item rules, output folder and price cache. Select **Shujin** in the options of the matching game. Changing the workspace does not change the filter selected in either game.
+Use the game selector at the top of Shujin Lootfilter. Each game has its own saved filter library, item rules, output folder and price cache. Select **Evi Market Adaptive** in the options of the matching game. Changing the workspace does not change the filter selected in either game.
 
 - **PoE 2** keeps the scheduled refresh and hideout reload workflow.
 - **PoE 1** writes to Windows **Documents → My Games → Path of Exile**. Use **Refresh all prices** to download the current challenge league's exchange quotes, or set an economy league under **Settings → Market** and refresh. Market priority covers supported exchange categories such as currency, cards, fragments and scarabs. Use the game's **Reload Filter** button after saving.
@@ -96,7 +96,7 @@ Right-click a row, or press **Shift+F10** on a selected row. **Set visibility** 
 ## Import a filter or style a drop
 
 - Open **Settings → Filters & backups → Filter sources → Import .filter**. Select a filter for the current game from disk, then preview it or save. Import keeps the rule order and snapshots local includes. The source file stays intact. **Edit rule source** edits the saved copy and can search the rule text.
-- **Imported rules** uses the imported filter with Evi's quest protection and personal rules. **Market + imported rules** puts Evi's priced rules ahead of imported rules. Select **Shujin** as the source to return to the built-in filter. Both in-game filter names continue to receive your saved rules.
+- **Imported rules** uses the imported filter with Evi's quest protection and personal rules. **Market + imported rules** puts Evi's priced rules ahead of imported rules. Select **Evi Market Adaptive** as the source to return to the published preset in PoE 2 or the built-in rules in PoE 1.
 - Select an item in **Market items** and open **Colors & sounds**. Use **Label** for colors and font size, **Sound** for game alerts and custom audio, and **Map markers** for icons and beams. **Play preview** auditions an alert at the selected volume. Stop is available during playback, and closing the editor stops playback. Apply the appearance and then **Save item rule**. With visibility set to **Auto**, the style follows the selected filter's existing visibility rules. Use **None** to disable an alert, beam or icon, or leave a field blank to inherit it.
 - Use **Browse** to select a clip. The app can copy a clip from outside the game folder into **Evi Alerts** after confirmation. You can also enter a path relative to the current game's filter folder. Built-in alert samples are cached after the first preview. Windows plays WAV and MP3 directly. OGG playback depends on the available decoder. Optional item sounds can use a built-in fallback. If an imported filter requires a missing sound, the previous generated filter stays on disk and the app reports the missing file.
 - Preview can match common copied-item conditions and use an optional area level. If the clipboard does not include a condition's data, preview reports what is missing. A downloaded .filter imports its playable rules and styling. FilterBlade's account saves, editor sections and hosted sync use a separate format and service.

@@ -13,7 +13,7 @@ from market_currency_settings import STATE_DIR, atomic_write
 
 # Keep increasing this release number for packaged updates. The source stamp
 # also distinguishes successive local edits within a release.
-APP_BUILD = 2026122704
+APP_BUILD = 2026122705
 APP_MUTEX = r"Local\EviMarketAdaptiveSettings"
 EXIT_WAIT_MS = 7000
 WM_CLOSE = 0x0010

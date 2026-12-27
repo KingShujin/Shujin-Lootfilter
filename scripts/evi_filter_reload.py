@@ -322,7 +322,7 @@ def watch(directory, client_log):
                 status("Filter already loaded. Automatic reload is off." if signature == last_sent and last_request
                        else "Automatic reload is off.")
             elif selected is None:
-                status("Select Shujin or Evi Market Adaptive in PoE 2 to enable automatic reload.")
+                status("Select Evi Market Adaptive in PoE 2 to enable automatic reload.")
             else:
                 if signature == last_sent:
                     status("Reload command sent. Waiting for the next filter change.")

@@ -18,6 +18,7 @@ import re
 import subprocess
 from urllib.parse import urlencode
 
+import evi_shared_filter as shared
 from evi_filter_reload import request_filter_reload
 from evi_market_http import MarketRateLimited, bulk_samples, paused_until, received_at, request_json
 from evi_loot_policy import priced_pickup_rules
@@ -786,25 +787,52 @@ def publish_filter(path, body):
     return True
 
 
-def publish_managed_filters(directory, body):
-    """Publish one ruleset under both supported in-game names."""
+def publish_managed_filters(directory, body, *, shared_body=None, use_personal=False):
+    """Publish the active Evi filter and retire the old managed alias."""
     path = directory / FILTER_NAME
-    shujin = directory / SHUJIN_FILTER_NAME
+    alias = directory / SHUJIN_FILTER_NAME
     try:
-        previous_alias = shujin.read_text(encoding="utf-8")
+        current = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        previous_alias = None
-    if previous_alias is not None and not previous_alias.startswith("# Evi Market Adaptive |"):
-        raise ValueError("Shujin.filter already belongs to another filter. Back it up under a different name first.")
-    publish_filter(path, body)
-    published = path.read_text(encoding="utf-8")
-    if previous_alias != published:
-        atomic_write(shujin, published)
+        current = ""
+    if shared_body is not None:
+        if publish_filter(path, shared_body):
+            request_filter_reload(path)
+    elif use_personal or not current.startswith(shared.SHARED_HEADER):
+        publish_filter(path, body)
+    try:
+        with alias.open(encoding="utf-8") as source:
+            is_managed = source.readline().startswith("# Evi Market Adaptive |")
+        if is_managed:
+            alias.unlink()
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeError) as error:
+        logging.warning("Could not check the legacy filter alias. %s", error)
     return path
 
 
+def compile_followed_preset(directory, snapshot, profile, now):
+    target = directory / FILTER_NAME
+    try:
+        owner = shared.PUBLISH.is_file()
+        if profile["rules"].get("native_active") and not owner:
+            return None
+        preset = shared.current_preset(profile["rules"])
+        if preset is None or owner:
+            return None
+        body, priced = cached_filter(snapshot, {**profile, "rules": preset["rules"]}, now)
+        if not priced and target.is_file() and target.read_text(encoding="utf-8").startswith(shared.SHARED_HEADER):
+            return None
+        marker = f'{shared.SHARED_HEADER}{preset["revision"]}\n'
+        return marker + body
+    except (OSError, ValueError, ArithmeticError) as error:
+        logging.warning("Could not refresh the published Evi Market Adaptive rules. %s", error)
+        return None
+
+
 def rebuild_saved_filter(directory, league, *, queue_reload=False):
-    """Apply saved rules without network traffic or changing the price timestamp."""
+    """Apply saved market prices and current personal or shared rules."""
     with filter_publish_lock(SNAPSHOT_PATH.with_name("filter-publish.lock")):
         now = utc_now()
         snapshot = read_prior(SNAPSHOT_PATH)
@@ -813,7 +841,8 @@ def rebuild_saved_filter(directory, league, *, queue_reload=False):
         profile = profile_for(read_settings(), league, snapshot)
         output, priced = cached_filter(snapshot, profile, now)
         check_required_sounds(output, directory)
-        path = publish_managed_filters(directory, output)
+        path = publish_managed_filters(directory, output, shared_body=compile_followed_preset(directory, snapshot, profile, now),
+                                       use_personal=bool(profile["rules"].get("native_active")) or shared.PUBLISH.is_file())
         if queue_reload:
             request_filter_reload(path)
         atomic_write(REFRESH_STATUS_PATH, json.dumps({
@@ -951,7 +980,9 @@ def main():
                 raise ValueError("Refreshed prices could not produce a current filter.")
             payload = json.dumps({**fresh_snapshot, **applied_policy(latest)}, ensure_ascii=False)
             check_required_sounds(compiled, args.directory)
-            publish_managed_filters(args.directory, compiled)
+            publish_managed_filters(args.directory, compiled,
+                                    shared_body=compile_followed_preset(args.directory, fresh_snapshot, latest, now),
+                                    use_personal=bool(latest["rules"].get("native_active")) or shared.PUBLISH.is_file())
             atomic_write(SNAPSHOT_PATH, payload)
             atomic_write(REFRESH_STATUS_PATH, json.dumps({"mode": "ready", "updated": utc_now().isoformat(),
                                                            "league": args.league, "operation": "market"}))
@@ -984,10 +1015,14 @@ def main():
                     cached_profile = profile or {"rules": ruleset}
                     compiled, priced = cached_filter({"league": args.league, **same_league}, cached_profile, now)
                     check_required_sounds(compiled, args.directory)
-                    publish_managed_filters(args.directory, compiled)
+                    shared_body = compile_followed_preset(args.directory, {"league": args.league, **same_league}, cached_profile, now)
+                    publish_managed_filters(args.directory, compiled, shared_body=shared_body,
+                                            use_personal=bool(cached_profile["rules"].get("native_active")) or shared.PUBLISH.is_file())
                     mode = "last good" if priced else "currency only"
                 else:
-                    publish_managed_filters(args.directory, output.read_text(encoding="utf-8"))
+                    shared_body = compile_followed_preset(args.directory, {"league": args.league, **same_league}, profile, now) if profile else None
+                    publish_managed_filters(args.directory, output.read_text(encoding="utf-8"), shared_body=shared_body,
+                                            use_personal=bool(ruleset.get("native_active")) or shared.PUBLISH.is_file())
                 atomic_write(REFRESH_STATUS_PATH, json.dumps({"mode": mode, "updated": now.isoformat(),
                                                                "league": args.league, "operation": "market",
                                                                "reason": str(error)}))

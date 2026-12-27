@@ -12,7 +12,7 @@ import zipfile
 
 
 SOURCE = pathlib.Path(__file__).resolve().parent
-FILES = ("evi_rule_editor.py", "evi_filter_backups.py", "evi_row_quotes.py", "evi_market_http.py", "evi_app_instance.py", "evi_equipment_panel.py", "evi_drop_panel.py", "evi_drop_families.py", "evi_alert_preview.py", "evi_item_appearance.py", "evi_poe1_filter.py", "evi_native_filter.py", "evi_market_helper.py", "market_currency_settings.py", "refresh_market_filter.py",
+FILES = ("evi_shared_filter.py", "evi_rule_editor.py", "evi_filter_backups.py", "evi_row_quotes.py", "evi_market_http.py", "evi_app_instance.py", "evi_equipment_panel.py", "evi_drop_panel.py", "evi_drop_families.py", "evi_alert_preview.py", "evi_item_appearance.py", "evi_poe1_filter.py", "evi_native_filter.py", "evi_market_helper.py", "market_currency_settings.py", "refresh_market_filter.py",
          "evi_filter_reload.py", "evi_price_tooltip.py", "evi_item_pricing.py",
          "evi_craft_advice.py", "evi_craft_targets.py", "evi_base_opportunities.py",
          "evi_craft_results.py", "evi_loot_policy.py", "Install-EviMarket.ps1", "Restart-EviMarket.ps1", "Update-EviMarket.ps1",
@@ -28,7 +28,7 @@ README = """# Shujin Lootfilter for Windows
 
 1. Open Path of Exile 2 and select your trade league. Leave the game running for automatic log discovery.
 2. Extract the entire ZIP and double-click Install.cmd. The installer builds a standalone filter.
-3. In PoE 2, select Shujin or Evi Market Adaptive under Options > Game. Open Shujin Lootfilter from Start and choose Refresh all prices to update the market snapshot for the selected league.
+3. In PoE 2, select Evi Market Adaptive under Options > Game. Open Shujin Lootfilter from Start and choose Refresh all prices to update the market snapshot for the selected league.
 
 Windows Task Scheduler checks prices every 30 minutes while you are signed in. The reload helper watches PoE 2's local Client.txt and sends the game's /reloaditemfilter command after a hideout finishes loading with PoE 2 in the foreground. Movement and clicks do not delay it. If the watcher sees a chat-opening key, it defers to the next eligible hideout arrival to protect your draft. Reloads are sent only for changes to filter rules. The status shows when a command was sent. For manual reload use Options > Game.
 

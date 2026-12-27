@@ -192,7 +192,7 @@ if (-not $WatcherOnly) {
         foreach ($name in $values.Keys) { Set-ItemProperty -LiteralPath $registry -Name $name -Value $values[$name] }
     }
 }
-Write-Host 'Shujin Lootfilter is ready. Select Shujin or Evi Market Adaptive under Options > Game in Path of Exile 2.'
+Write-Host 'Shujin Lootfilter is ready. Select Evi Market Adaptive under Options > Game in Path of Exile 2.'
 if (-not $NoLaunch -and (-not $WatcherOnly -or $oldSettings.Count)) {
     Start-EviMarketSettings -Python $python -App $app
 }

@@ -64,8 +64,8 @@ try {
             throw 'The native tray action did not publish and queue the filter.'
         }
         $shujin = Join-Path $game 'Shujin.filter'
-        if (-not (Test-Path -LiteralPath $shujin) -or (Get-FileHash $shujin).Hash -ne (Get-FileHash $filter).Hash) {
-            throw 'The native tray action did not sync the Shujin filter.'
+        if (Test-Path -LiteralPath $shujin) {
+            throw 'The native tray action created an obsolete Shujin filter alias.'
         }
         "PASS native tray, menu click, backend publish, persisted safe reload request, and re-enabled action."
     } finally {

@@ -18,6 +18,8 @@ Prepare a GitHub draft with the version tag, `Shujin-Lootfilter-Setup.exe`, and 
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-ShujinRelease.ps1 -ReleaseDirectory .\builds\v1.0.0
 ```
 
-Check the installer choices, signed archive, bundled Python, tray action, and both generated filter names. Add player-facing notes about what changed and whether users need to reinstall. The repository and release assets must be public for installed copies to download updates.
+Check the installer choices, signed archive, bundled Python, tray action, and the generated Evi Market Adaptive filter. Add player-facing notes about what changed and whether users need to reinstall. The repository and release assets must be public for installed copies to download updates.
 
 Put the direct Windows installer link at the top of the release notes. Keep the installer filename the same so the README's latest-release download link remains valid.
+
+The PoE 2 preset is published independently of app versions on the `shujin-filter` branch. Only the owner's PC sets `publish-shujin-preset` under `%LOCALAPPDATA%\EviMarketFilter` and uses its authenticated GitHub CLI to publish changes. Installed followers read the public preset with no account required.

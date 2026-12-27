@@ -303,24 +303,24 @@ class FilterTests(TestCase):
 
 
 class FilterManagementTests(TestCase):
-    def test_synced_name_is_identical_and_not_an_unsafe_overwrite(self):
+    def test_evi_is_the_only_managed_filter_and_other_filters_are_preserved(self):
         with TemporaryDirectory() as temp:
             directory = Path(temp)
             body = render_filter(LEAGUE, NOW)
             legacy = updater.publish_managed_filters(directory, body)
             shujin = directory / updater.SHUJIN_FILTER_NAME
-            self.assertEqual(shujin.read_bytes(), legacy.read_bytes())
+            self.assertFalse(shujin.exists())
+            shujin.write_text(body, encoding="utf-8")
             newer = render_filter(LEAGUE, NOW + timedelta(minutes=5))
             updater.publish_managed_filters(directory, newer)
-            self.assertEqual(shujin.read_bytes(), body.encode())
-            (directory / "poe2_production_Config.ini").write_text("item_filter=Shujin.filter\n", encoding="utf-8")
-            self.assertEqual(selected_managed_filter(directory), shujin)
-            self.assertTrue(matching_reload_request(shujin, "digest", None, {
+            self.assertFalse(shujin.exists())
+            (directory / "poe2_production_Config.ini").write_text("item_filter=Evi Market Adaptive.filter\n", encoding="utf-8")
+            self.assertEqual(selected_managed_filter(directory), legacy)
+            self.assertTrue(matching_reload_request(legacy, "digest", None, {
                 "id": "test", "signature": "digest", "filter": str(legacy),
             }))
             shujin.write_text("Show\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "belongs to another filter"):
-                updater.publish_managed_filters(directory, newer + "# Changed\n")
+            updater.publish_managed_filters(directory, newer)
             self.assertEqual(shujin.read_text(encoding="utf-8"), "Show\n")
             self.assertEqual(legacy.read_bytes(), body.encode())
 

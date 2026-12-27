@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 from evi_native_filter import (IMPORT_MODES,
                                check_game, check_required_sounds, import_native, native_library)
 import evi_poe1_filter as poe1
+import evi_shared_filter as shared_preset
 from evi_market_http import paused_until
 from evi_rule_editor import CONDITION_FIELDS, ItemRuleDraft
 from evi_row_quotes import lookup_for, refresh_row_quote
@@ -1221,7 +1222,8 @@ class MarketHelper:
             tabs.select(drop_panel)
             drop_panel.tabs.select(equipment_tab)
         draft_library, current_filter, current_mode = native_library(rules)
-        active_filter = tk.StringVar(value=current_filter or "Shujin")
+        personal_source = "Evi Market Adaptive"
+        active_filter = tk.StringVar(value=current_filter or personal_source)
         filter_mode = tk.StringVar(value=current_mode)
 
         def draft_rules():
@@ -1233,7 +1235,7 @@ class MarketHelper:
             }
             result["drop_visibility"] = drop_panel.rules()
             result["native_filters"] = draft_library
-            result["native_active"] = "" if active_filter.get() == "Shujin" else active_filter.get()
+            result["native_active"] = "" if active_filter.get() == personal_source else active_filter.get()
             result["native_mode"] = filter_mode.get()
             result.update(equipment_tab.rules())
             try:
@@ -1270,7 +1272,7 @@ class MarketHelper:
             draft_items.update(item_visibility(normalized))
             draft_library.clear()
             draft_library.update(library)
-            active_filter.set(selected or "Shujin")
+            active_filter.set(selected or personal_source)
             filter_mode.set(mode)
             update_library()
 
@@ -1303,7 +1305,10 @@ class MarketHelper:
         def preview_filter():
             try:
                 compile_filter = poe1.cached_filter if self.game == poe1.PROFILE else cached_filter
-                output, priced = compile_filter(self.snapshot, {**self.profile, "rules": draft_rules()}, utc_now())
+                rules = draft_rules()
+                following = (self.game == "PoE 2" and active_filter.get() == personal_source
+                             and not shared_preset.PUBLISH.is_file() and shared_preset.cached_preset())
+                output, priced = compile_filter(self.snapshot, {**self.profile, "rules": following["rules"] if following else rules}, utc_now())
             except (ValueError, ArithmeticError) as exc:
                 error.set(str(exc))
                 return
@@ -1313,7 +1318,8 @@ class MarketHelper:
             preview.geometry("760x550")
             pane = ttk.Frame(preview, padding=14)
             pane.pack(fill="both", expand=True)
-            status = (f"Preview · {active_filter.get()}" if active_filter.get() in draft_library else
+            status = ("Preview · Published Evi Market Adaptive rules" if following else
+                      f"Preview · {active_filter.get()}" if active_filter.get() in draft_library else
                       "Preview using saved market prices" if priced else
                       "Market sample unavailable. Preview includes essentials and custom rules.")
             ttk.Label(pane, text="Filter preview", style="DialogTitle.TLabel").pack(anchor="w")
@@ -1409,24 +1415,24 @@ class MarketHelper:
                   "drops ahead of the imported filter.", style="Muted.TLabel", wraplength=580).grid(
                       row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
+        try:
+            filter_folder = game_filter_directory(self.game)
+            reserved = {name.casefold() for name in MANAGED_FILTER_NAMES}
+            installed_filters = {file.name: file for file in filter_folder.glob("*.filter")
+                                 if file.is_file() and file.name.casefold() not in reserved}
+        except (OSError, ValueError, subprocess.SubprocessError, ElementTree.ParseError):
+            filter_folder, installed_filters = Path.home(), {}
+
         def update_library(*_):
-            chooser.configure(values=("Shujin", *sorted(draft_library, key=str.casefold)))
+            choices = set(draft_library) | set(installed_filters)
+            chooser.configure(values=(personal_source, *sorted(choices, key=str.casefold)))
             enabled = active_filter.get() in draft_library
             mode_input.configure(state="readonly" if enabled else "disabled")
             remove_button.configure(state="normal" if enabled else "disabled")
             source_button.configure(state="normal" if enabled else "disabled")
 
-        def add_filter():
+        def stage_filter(path):
             try:
-                folder = game_filter_directory(self.game)
-            except (OSError, ValueError, subprocess.SubprocessError, ElementTree.ParseError):
-                folder = Path.home()
-            selected = filedialog.askopenfilename(parent=dialog, initialdir=folder,
-                                                  filetypes=((f"{self.game} filters", "*.filter"),))
-            if not selected:
-                return
-            try:
-                path = Path(selected)
                 if path.suffix.casefold() != ".filter":
                     raise ValueError(f"Choose a {self.game} .filter file.")
                 if path.name.casefold() in {name.casefold() for name in MANAGED_FILTER_NAMES}:
@@ -1444,12 +1450,27 @@ class MarketHelper:
                 filter_mode.set(IMPORT_MODES[0])
                 error.set("Filter staged. Preview or save to use this copy.")
             except (OSError, ValueError) as exc:
+                if active_filter.get() not in draft_library:
+                    active_filter.set(personal_source)
                 error.set(str(exc))
+
+        def add_filter():
+            selected = filedialog.askopenfilename(parent=dialog, initialdir=filter_folder,
+                                                  filetypes=((f"{self.game} filters", "*.filter"),))
+            if selected:
+                stage_filter(Path(selected))
+
+        def choose_installed(_event):
+            name = active_filter.get()
+            if name in installed_filters and name not in draft_library:
+                stage_filter(installed_filters[name])
+
+        chooser.bind("<<ComboboxSelected>>", choose_installed)
 
         def remove_filter():
             if active_filter.get() in draft_library:
                 del draft_library[active_filter.get()]
-                active_filter.set("Shujin")
+                active_filter.set(personal_source)
                 error.set("Removal staged. The original file stays on disk.")
 
         def edit_source():
@@ -1532,7 +1553,10 @@ class MarketHelper:
         active_filter.trace_add("write", update_library)
         update_library()
         ttk.Button(sources, text="Preview or export filter…", command=preview_filter).pack(anchor="w")
-        ttk.Label(sources, text="Shujin and Evi Market Adaptive are synced copies of the same active filter.",
+        note = ("In PoE 2, select Evi Market Adaptive to follow the published preset. "
+                + shared_preset.status_message()) if self.game == "PoE 2" else (
+                    "In PoE 1, select Evi Market Adaptive to use your personal rules.")
+        ttk.Label(sources, text=note,
                   style="Muted.TLabel", wraplength=525).pack(anchor="w", pady=(8, 0))
 
         backup_list = ttk.Frame(saved_setups)
@@ -1645,7 +1669,7 @@ class MarketHelper:
             dialog.destroy()
             self.update_reload_status()
             self.update_preview()
-            if changed_filter:
+            if changed_filter or (self.game == "PoE 2" and active_filter.get() == personal_source):
                 self.rebuild()
             else:
                 self.status.set("Settings saved.")
@@ -1664,7 +1688,7 @@ class MarketHelper:
         stamp = self.snapshot["updated"]
         updated = datetime.fromisoformat(stamp).astimezone() if stamp else None
         detail = state or (f"Prices updated {updated:%H:%M} local time" if updated else "Waiting for prices")
-        active = self.rules.get("native_active") or "Shujin"
+        active = self.rules.get("native_active") or "Evi Market Adaptive"
         league = self.snapshot["league"] or self.game
         if self.game == poe1.PROFILE and self.snapshot.get("league_request", "") != self.rules.get("poe1_league", ""):
             league = self.rules.get("poe1_league") or "Current PoE 1 league"
@@ -1749,7 +1773,7 @@ class MarketHelper:
 
     def update_reload_status(self):
         if self.game == poe1.PROFILE:
-            self.reload_status.set("Select Shujin or Evi Market Adaptive in PoE 1 and reload after changes.")
+            self.reload_status.set("Select Evi Market Adaptive in PoE 1 and reload after changes.")
         elif self.auto_reload.get():
             self.reload_status.set(read_json(STATUS).get("message", "Waiting for the reload helper."))
         else:
