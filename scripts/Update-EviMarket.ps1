@@ -89,6 +89,63 @@ function Write-UpdateStatus([string]$Path, [string]$Mode, [string]$Version = '')
     }
 }
 
+function Receive-GitHubReleaseFile([uri]$Uri, [IO.Stream]$Destination, [long]$Limit) {
+    $allowedHosts = @('api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com')
+    for ($redirect = 0; $redirect -le 4; $redirect++) {
+        if ($Uri.Scheme -cne 'https' -or $Uri.Host -notin $allowedHosts -or $Uri.UserInfo -or -not $Uri.IsDefaultPort) {
+            throw 'GitHub returned an unexpected download URL.'
+        }
+        $request = [Net.HttpWebRequest]::Create($Uri)
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 15000
+        $request.ReadWriteTimeout = 15000
+        $request.UserAgent = 'Shujin-Lootfilter-Updater'
+        $response = $request.GetResponse()
+        try {
+            $status = [int]$response.StatusCode
+            if ($status -in @(301, 302, 303, 307, 308)) {
+                $Uri = [uri]::new($Uri, $response.Headers['Location'])
+                continue
+            }
+            if ($status -ne 200 -or $response.ContentLength -gt $Limit) {
+                throw 'GitHub returned an invalid or oversized release response.'
+            }
+            $source = $response.GetResponseStream()
+            try {
+                $buffer = [byte[]]::new(16384)
+                $total = 0L
+                while (($count = $source.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $total += $count
+                    if ($total -gt $Limit) { throw 'The release response exceeded its expected size.' }
+                    $Destination.Write($buffer, 0, $count)
+                }
+                return $total
+            } finally { $source.Dispose() }
+        } finally { $response.Dispose() }
+    }
+    throw 'GitHub returned too many download redirects.'
+}
+
+function Read-GitHubStableRelease([string]$Repository) {
+    $buffer = [IO.MemoryStream]::new()
+    try {
+        $null = Receive-GitHubReleaseFile "https://api.github.com/repos/$Repository/releases/latest" $buffer 1000000
+        return [Text.Encoding]::UTF8.GetString($buffer.ToArray()) | ConvertFrom-Json
+    } finally { $buffer.Dispose() }
+}
+
+function Get-StableUpdate($Release, [version]$Installed) {
+    if ($Release.draft -or $Release.prerelease -or (Release-Version $Release.tag_name) -le $Installed) { return }
+    if (-not @($Release.assets | Where-Object name -CEQ 'shujin-update.json').Count) { return }
+    foreach ($name in @('shujin-update.json', 'shujin-update.sig', 'shujin-update.zip')) {
+        $asset = @($Release.assets | Where-Object name -CEQ $name)
+        if ($asset.Count -ne 1 -or $asset[0].size -lt 1 -or $asset[0].size -gt 5000000) {
+            throw "The stable release has an invalid or missing $name asset."
+        }
+        $asset[0]
+    }
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $state = Join-Path $env:LOCALAPPDATA 'EviMarketFilter'
@@ -120,49 +177,13 @@ try {
     $channel = Get-Content -LiteralPath (Join-Path $app 'release-channel.json') -Raw | ConvertFrom-Json
     if ($channel.repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$') { throw 'Invalid release repository.' }
     $installed = Release-Version $channel.version
-    $gh = Join-Path $state 'ReleaseTools\gh.exe'
-    if (-not (Test-Path -LiteralPath $gh -PathType Leaf)) {
-        $systemGh = Get-Command gh.exe -ErrorAction SilentlyContinue
-        $gh = $systemGh.Source
-    }
-    if (-not $gh) {
-        Write-UpdateStatus $notification 'client-needed'
-        return
-    }
-    $env:GH_PROMPT_DISABLED = '1'
-    Remove-Item Env:GH_TOKEN,Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-    $authenticated = $false
-    try {
-        & $gh auth status --hostname github.com 2>$null | Out-Null
-        $authenticated = $LASTEXITCODE -eq 0
-    } catch { }
-    if (-not $authenticated) {
-        Write-UpdateStatus $notification 'sign-in'
-        return
-    }
-    $metadata = & $gh api --hostname github.com "repos/$($channel.repository)/releases/latest"
-    if ($LASTEXITCODE -ne 0) {
-        Write-UpdateStatus $notification 'access-needed'
-        throw 'Cannot read the private release. Check the signed-in GitHub account and repository access.'
-    }
-    $release = $metadata | ConvertFrom-Json
-    if ($release.draft -or $release.prerelease -or (Release-Version $release.tag_name) -le $installed) {
+    $release = Read-GitHubStableRelease $channel.repository
+    $assets = @(Get-StableUpdate $release $installed)
+    if ($assets.Count -eq 0) {
         Write-UpdateStatus $notification 'current' $channel.version
         return
     }
     $tag = [string]$release.tag_name
-    $assets = @('shujin-update.json','shujin-update.sig','shujin-update.zip')
-    # Only the prompted channel uses these assets. Older bootstrap versions intentionally ignore them.
-    if (-not @($release.assets | Where-Object name -CEQ 'shujin-update.json').Count) {
-        Write-UpdateStatus $notification 'current' $channel.version
-        return
-    }
-    foreach ($name in $assets) {
-        $asset = @($release.assets | Where-Object name -CEQ $name)
-        if ($asset.Count -ne 1 -or $asset[0].size -lt 1 -or $asset[0].size -gt 5000000) {
-            throw "The stable release has an invalid or missing $name asset."
-        }
-    }
     $offer = $tag
     if (-not (Update-Approved $approval $tag)) {
         Write-UpdateStatus $notification 'available' $tag
@@ -176,9 +197,15 @@ try {
     $stage = Join-Path $state ('Update-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -Path $stage -ItemType Directory
     $next = (New-Item -Path (Join-Path $stage 'App') -ItemType Directory).FullName
-    foreach ($name in $assets) {
-        & $gh release download $tag --repo $channel.repository --pattern $name --output (Join-Path $stage $name)
-        if ($LASTEXITCODE -ne 0) { throw "Could not download $name." }
+    foreach ($asset in $assets) {
+        $name = $asset.name
+        $stream = [IO.File]::Open((Join-Path $stage $name), [IO.FileMode]::CreateNew)
+        try {
+            $uri = "https://github.com/$($channel.repository)/releases/download/$tag/$name"
+            if ((Receive-GitHubReleaseFile $uri $stream $asset.size) -ne $asset.size) {
+                throw "The size of $name does not match the release metadata."
+            }
+        } finally { $stream.Dispose() }
     }
     $manifestPath = Join-Path $stage 'shujin-update.json'
     Assert-EviSignature $manifestPath (Join-Path $stage 'shujin-update.sig') $channel.publicKey
@@ -228,6 +255,7 @@ try {
     Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) Installed $tag."
 } catch {
     if ($installing) { Write-UpdateStatus $notification 'failed' $offer }
+    else { Write-UpdateStatus $notification 'check-failed' }
     Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) $($_.Exception.Message)"
     exit 1
 } finally {

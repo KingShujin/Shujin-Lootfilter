@@ -40,7 +40,7 @@ When an item preview cannot be copied or the clipboard cannot be safely preserve
 
 Hover a visible loot label in a map or the world to see a price before pickup. The ground reader uses the right-hand game tooltip to confirm the label and reads gem levels and stack sizes when visible. Gear price checks on the ground use the visible base and rarity. For exact rolls and crafting advice, hover the item again in inventory.
 
-After accepting your private repository invite, right-click the tray icon and choose Sign in to GitHub. When a stable release is available, the tray offers Download update. The signed update installs when the game and Shujin Lootfilter window are closed.
+The tray offers Download update when a stable release is available. You can also choose Check for software updates in the tray. Downloads use public GitHub releases and require only an internet connection. After you approve a version, the signed update installs when the game and Shujin Lootfilter window are closed.
 
 To stop the background jobs, disable the **Evi Market Adaptive** entries in Windows Task Scheduler. Logs live in %LOCALAPPDATA%\\EviMarketFilter. This package includes CPython and its license.
 """
@@ -85,12 +85,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=pathlib.Path)
     parser.add_argument("--release-channel", type=pathlib.Path)
-    parser.add_argument("--github-cli", type=pathlib.Path)
     args = parser.parse_args()
     release = args.release_channel.read_bytes() if args.release_channel else None
     if release is not None:
-        if args.github_cli is None or not args.github_cli.is_file():
-            parser.error("Release installers require a GitHub CLI executable.")
         channel = json.loads(release)
         if not re.fullmatch(r"v(?:0|[1-9][0-9]{0,6})(?:\.(?:0|[1-9][0-9]{0,6})){2}", channel["version"]):
             parser.error("Stable release versions must use vMAJOR.MINOR.PATCH.")
@@ -114,8 +111,6 @@ def main():
                 archive.write(source, "app/" + name)
             if release is not None:
                 archive.writestr("app/release-channel.json", release)
-                archive.write(args.github_cli, "release-tools/gh.exe")
-                archive.write(SOURCE / "GitHub-CLI-LICENSE.txt", "release-tools/GitHub-CLI-LICENSE.txt")
             for item in runtime_files(runtime):
                 archive.write(item, "runtime/" + item.relative_to(runtime).as_posix())
         temporary.replace(output)

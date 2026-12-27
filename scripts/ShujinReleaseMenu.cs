@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -14,11 +13,11 @@ internal sealed class ShujinReleaseMenu : IDisposable
     private const string TaskName = "Shujin Lootfilter - Stable Updates";
     private static readonly Regex Version = new Regex(@"^v(0|[1-9]\d{0,6})(\.(0|[1-9]\d{0,6})){2}$");
     private readonly string state = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "EviMarketFilter");
-    private readonly ToolStripMenuItem signIn, update;
+    private readonly ToolStripMenuItem update;
     private readonly NotifyIcon icon;
     private readonly Timer timer;
     private string offeredVersion, updateMode;
-    private bool disposed, updateBalloon;
+    private bool updateBalloon;
     private DateTime lastResume = DateTime.MinValue;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -40,9 +39,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
     internal ShujinReleaseMenu(ContextMenuStrip menu, NotifyIcon icon)
     {
         this.icon = icon;
-        signIn = new ToolStripMenuItem("Sign in to GitHub…", null, Login);
         update = new ToolStripMenuItem("Check for software updates", null, OnUpdate);
-        menu.Items.Insert(menu.Items.Count - 1, signIn);
         menu.Items.Insert(menu.Items.Count - 1, update);
         menu.Items.Insert(menu.Items.Count - 1, new ToolStripSeparator());
         icon.BalloonTipClicked += OnBalloonClicked;
@@ -80,10 +77,10 @@ internal sealed class ShujinReleaseMenu : IDisposable
             return;
         status.TryGetValue("version", out version);
         updateMode = mode;
-        signIn.Text = mode == "sign-in" || mode == "access-needed" ? "Sign in to GitHub…" : "Change GitHub account…";
         bool offer = (mode == "available" || mode == "failed") && version != null && Version.IsMatch(version);
         update.Text = offer ? "Download update " + version + "…" :
-            mode == "queued" || mode == "downloading" ? "Software update queued" : "Check for software updates";
+            mode == "queued" || mode == "downloading" ? "Software update queued" :
+            mode == "check-failed" ? "Retry software update check" : "Check for software updates";
         if (mode == "queued" && DateTime.UtcNow.Subtract(lastResume).TotalSeconds >= 60)
         {
             lastResume = DateTime.UtcNow;
@@ -145,11 +142,6 @@ internal sealed class ShujinReleaseMenu : IDisposable
             StartCheck(true);
             return;
         }
-        if (mode == "sign-in" || mode == "access-needed")
-        {
-            Login(sender, args);
-            return;
-        }
         if (mode == "queued" || mode == "downloading")
         {
             MessageBox.Show("Your update will install when PoE and the main app window are closed.", Product);
@@ -176,45 +168,8 @@ internal sealed class ShujinReleaseMenu : IDisposable
         }
     }
 
-    private async void Login(object sender, EventArgs args)
-    {
-        var executable = StatePath(Path.Combine("ReleaseTools", "gh.exe"));
-        if (!File.Exists(executable))
-        {
-            MessageBox.Show("Run the full Shujin Lootfilter installer once to enable in-app sign-in.", Product);
-            return;
-        }
-        signIn.Enabled = false;
-        try
-        {
-            using (var login = Process.Start(new ProcessStartInfo(executable,
-                       "auth login --hostname github.com --web --git-protocol https --skip-ssh-key")
-                   { UseShellExecute = true }))
-            {
-                await Task.Run(() => login.WaitForExit());
-                if (disposed) return;
-                if (login.ExitCode == 0)
-                {
-                    icon.ShowBalloonTip(4000, Product, "Signed in. Checking for stable releases.", ToolTipIcon.Info);
-                    StartCheck(true);
-                }
-                else
-                    icon.ShowBalloonTip(4000, Product, "Sign-in did not finish. You can try again from the tray.", ToolTipIcon.Warning);
-            }
-        }
-        catch (Exception error)
-        {
-            if (!disposed) MessageBox.Show("Could not open GitHub sign-in. " + error.Message, Product);
-        }
-        finally
-        {
-            if (!disposed) signIn.Enabled = true;
-        }
-    }
-
     public void Dispose()
     {
-        disposed = true;
         timer.Dispose();
         icon.BalloonTipClicked -= OnBalloonClicked;
     }

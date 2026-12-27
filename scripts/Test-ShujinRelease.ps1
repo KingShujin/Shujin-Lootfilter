@@ -8,7 +8,7 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ('shujin-update-test-' + [Guid]::Ne
 $null = New-Item -Path $temp -ItemType Directory
 
 function Assert-Rejected([scriptblock]$Operation) {
-    try { & $Operation } catch { return }
+    try { $null = & $Operation } catch { return }
     throw 'An invalid update was accepted.'
 }
 
@@ -31,6 +31,28 @@ try {
     Assert-Rejected { Assert-EviSignature $invalid $signature $channel.publicKey }
     if ((Release-Version v1.10.0) -le (Release-Version v1.9.0)) { throw 'Version ordering failed.' }
     Assert-Rejected { Release-Version v1.0.1-beta }
+    $release = [pscustomobject]@{
+        tag_name = $channel.version
+        draft = $false
+        prerelease = $false
+        assets = @(
+            foreach ($name in @('shujin-update.json', 'shujin-update.sig', 'shujin-update.zip')) {
+                @{name=$name;size=(Get-Item -LiteralPath (Join-Path $root $name)).Length}
+            }
+        )
+    }
+    if (@(Get-StableUpdate $release ([version]'0.0.0')).Count -ne 3) { throw 'Stable update was not offered.' }
+    if (@(Get-StableUpdate $release (Release-Version $channel.version)).Count) { throw 'Installed release was offered again.' }
+    $release.prerelease = $true
+    if (@(Get-StableUpdate $release ([version]'0.0.0')).Count) { throw 'A prerelease was offered.' }
+    $release.prerelease = $false
+    $release.assets[2].size = 5000001
+    Assert-Rejected { Get-StableUpdate $release ([version]'0.0.0') }
+    $buffer = [IO.MemoryStream]::new()
+    try {
+        Assert-Rejected { Receive-GitHubReleaseFile 'http://github.com/' $buffer 1000 }
+        Assert-Rejected { Receive-GitHubReleaseFile 'https://example.com/' $buffer 1000 }
+    } finally { $buffer.Dispose() }
     $traversal = Join-Path $temp 'traversal.zip'
     $archive = [IO.Compression.ZipFile]::Open($traversal, [IO.Compression.ZipArchiveMode]::Create)
     try { $null = $archive.CreateEntry('../escape.py') } finally { $archive.Dispose() }
@@ -49,11 +71,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $root "Shujin-Lootfilter-$($channel.version)-win.zip"), $installer)
     & (Join-Path $installer 'runtime\python.exe') (Join-Path $temp 'evi_market_helper.py') --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime smoke test failed.' }
-    foreach ($asset in @("gh.exe", "GitHub-CLI-LICENSE.txt")) {
-        if (-not (Test-Path -LiteralPath (Join-Path $installer "release-tools/$asset"))) {
-            throw "Full installer is missing $asset."
-        }
-    }
+    if (Test-Path -LiteralPath (Join-Path $installer 'release-tools')) { throw 'Public installer still bundles private sign-in tools.' }
     & (Join-Path $PSScriptRoot 'Test-ShujinTray.ps1') -App $temp -Python (Join-Path $installer 'runtime\pythonw.exe')
     Write-Host 'Verified signed assets, tamper rejection, version ordering, unsafe ZIP rejection, and boot with bundled Python.'
 } finally {

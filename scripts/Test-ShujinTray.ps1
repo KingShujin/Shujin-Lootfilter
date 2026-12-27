@@ -25,7 +25,9 @@ try {
         if ($labels -notcontains 'Settings' -or $labels -notcontains 'Exit tray') { throw 'Tray actions missing.' }
         $releaseMenu = $type.GetField('releases', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
         if ($releaseMenu) {
-            if ($labels -notcontains "Sign in to GitHub$([char]0x2026)") { throw 'The sign-in action is missing.' }
+            if ($labels -notcontains 'Check for software updates' -or ($labels -match 'GitHub|Sign in')) {
+                throw 'The public updater tray menu is incorrect.'
+            }
             '{"mode":"available","version":"v9.1.2"}' | Set-Content -LiteralPath (Join-Path $state 'software-update.json') -Encoding ascii
             $poll = $releaseMenu.GetType().GetMethod('Poll', [Reflection.BindingFlags]'Instance,NonPublic')
             $poll.Invoke($releaseMenu, @())

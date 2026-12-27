@@ -6,7 +6,7 @@ Ordinary changes go to Git without publishing a release. Prepare a release only 
 .\scripts\Build-ShujinRelease.ps1 -Version v1.0.0 -OutputDirectory .\builds\v1.0.0
 ```
 
-The full installer also bundles the official, Authenticode-signed GitHub CLI from the build PC for one-time private sign-in. The much smaller update ZIP carries app files only.
+The Windows installer bundles Python. The smaller update ZIP carries app files only. The updater reads public GitHub releases over HTTPS and verifies the signed manifest before applying an approved update.
 
 Use the same signing account and key for later versions. The signing key is protected by Windows for the build user under `%LOCALAPPDATA%\ShujinLootfilterSigning`. Keep a protected backup through the build account. Changing the signing key requires reinstalling trusted bootstrap packages.
 
@@ -18,4 +18,4 @@ Prepare a GitHub draft manually with the version tag, full Windows ZIP, and all 
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-ShujinRelease.ps1 -ReleaseDirectory .\builds\v1.0.0
 ```
 
-Check the signed archive, bundled Python, tray action, and both generated filter names. Attach the full installer and the signed update assets to the same draft. Add player-facing notes about what changed and whether users need to reinstall. Keep the repository private and give each player their own GitHub access.
+Check the signed archive, bundled Python, tray action, and both generated filter names. Attach the full installer and the signed update assets to the same draft. Add player-facing notes about what changed and whether users need to reinstall. The repository and release assets must be public for installed copies to download updates.

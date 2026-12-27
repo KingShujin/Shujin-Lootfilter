@@ -51,8 +51,6 @@ $installedApp = Join-Path $state 'App'
 $appDirectories = @($PSScriptRoot, $installedApp)
 $entries = @('evi_market_helper.py', 'evi_price_tooltip.py', 'evi_filter_reload.py')
 $sourceChannel = Join-Path $PSScriptRoot 'release-channel.json'
-$tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-tools'
-$bundledGh = Join-Path $tools 'gh.exe'
 $requiredApp = @('evi_market_helper.py','evi_filter_reload.py','evi_market_hover.exe',
                  'shujin_lootfilter_tray.exe','shujin_lootfilter.ico','Register-ShujinTray.ps1')
 if (-not $WatcherOnly) {
@@ -61,12 +59,9 @@ if (-not $WatcherOnly) {
             throw "The installer is missing $file. Extract the entire Windows installer ZIP."
         }
     }
-    if (Test-Path -LiteralPath $sourceChannel -PathType Leaf) {
-        foreach ($file in @($bundledGh, (Join-Path $tools 'GitHub-CLI-LICENSE.txt'), (Join-Path $PSScriptRoot 'Update-EviMarket.ps1'))) {
-            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-                throw 'Private update files are missing. Extract the entire Windows installer ZIP.'
-            }
-        }
+    if ((Test-Path -LiteralPath $sourceChannel -PathType Leaf) -and
+        -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -PathType Leaf)) {
+        throw 'The updater is missing. Extract the entire Windows installer ZIP.'
     }
 }
 $oldSettings = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories $appDirectories)
@@ -132,8 +127,6 @@ function Register-LocalTask($Name, $Entry, $Arguments, $Repeat, $Executable = $p
 
 if (-not $WatcherOnly) {
     if (Test-Path -LiteralPath $sourceChannel -PathType Leaf) {
-        $installedTools = (New-Item -ItemType Directory -Path (Join-Path $state 'ReleaseTools') -Force).FullName
-        Copy-Item -LiteralPath $bundledGh,(Join-Path $tools 'GitHub-CLI-LICENSE.txt') -Destination $installedTools -Force
         Copy-Item -LiteralPath $sourceChannel -Destination $app -Force
         $updater = Join-Path $state 'Update-EviMarket.ps1'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -Destination $updater -Force

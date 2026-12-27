@@ -35,12 +35,7 @@ try {
     $channel = @{version=$Version;repository=$Repository;publicKey=$rsa.ToXmlString($false)}
     [IO.File]::WriteAllText($channelPath, ($channel | ConvertTo-Json -Compress))
     $installer = Join-Path $build "Shujin-Lootfilter-$Version-win.zip"
-    $gh = (Get-Command gh.exe -ErrorAction Stop).Source
-    $signature = Get-AuthenticodeSignature -LiteralPath $gh
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O="GitHub, Inc\."') {
-        throw 'Install the signed GitHub CLI from GitHub before building the release.'
-    }
-    & python (Join-Path $PSScriptRoot 'build_evi_market_package.py') $installer --release-channel $channelPath --github-cli $gh
+    & python (Join-Path $PSScriptRoot 'build_evi_market_package.py') $installer --release-channel $channelPath
     if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
     $archive = Get-Item -LiteralPath (Join-Path $build 'shujin-update.zip')
     $metadata = @{version=$Version;repository=$Repository;size=$archive.Length;

@@ -10,14 +10,14 @@ A market-aware Windows loot filter for Path of Exile. Set what you want to pick 
 
 ## Download for Windows
 
-Sign in with a GitHub account that has access to this private repository. Open **[Releases](https://github.com/KingShujin/Shujin-Lootfilter/releases)** and download **`Shujin-Lootfilter-vX.Y.Z-win.zip`** from the latest stable release under **Assets**. If there is no Windows ZIP on that page, the next stable installer is awaiting publication.
+Open **[Releases](https://github.com/KingShujin/Shujin-Lootfilter/releases)** and download **`Shujin-Lootfilter-vX.Y.Z-win.zip`** from the latest stable release under **Assets**. If there is no Windows ZIP on that page, the next stable installer is awaiting publication.
 
 ## Quick start
 
 1. **Install.** Extract the entire Windows ZIP. Run **Install.cmd** and select your PoE 2 client log if prompted. The installer includes its own Python runtime.
 2. **Select the filter.** In PoE 2, go to **Options → Game → Item Filter** and choose **Shujin**. **Evi Market Adaptive** is a synced copy for existing installs.
 3. **Open the app.** Double-click the Shujin icon in the Windows notification area, or launch **Shujin Lootfilter** from Start.
-4. **Enable private app updates.** Install [GitHub CLI](https://cli.github.com/) and run `gh auth login` once with your repository account. Approved stable versions install when PoE and the app window are closed.
+4. **Software updates.** Install v1.0.5 or later once to enable public updates. The tray offers new stable releases for download. Approved updates install when PoE and the app window are closed.
 
 ## Which button should I use?
 
@@ -29,7 +29,7 @@ Sign in with a GitHub account that has access to this private repository. Open *
 | **Refresh price** on a right-clicked row | Checks the selected item or market category. |
 | **Compare copied item** on a right-clicked row | Opens the PoE 2 price checker for item text copied in-game. |
 
-v1.0.4 and earlier use GitHub CLI sign-in. Install v1.0.5 or later once to switch to prompted updates. The app also checks PoE 2 market prices on a 30-minute schedule. App upgrades follow published stable releases. Once you choose **Download update**, installation waits until Path of Exile and the main app window are closed.
+The app checks PoE 2 market prices on a 30-minute schedule. Software updates follow published stable releases and use anonymous GitHub downloads in v1.0.5 and later.
 
 ## Make it yours
 
@@ -45,7 +45,7 @@ v1.0.4 and earlier use GitHub CLI sign-in. Install v1.0.5 or later once to switc
 | No filter in the game menu | Finish installing or use **Rebuild filter**, then look for **Shujin** under **Options → Game**. |
 | Filter rebuilt but still looks old | Select **Shujin** and enter your hideout with PoE 2 in the foreground and chat closed. PoE 1 uses the game's Reload Filter button. |
 | Prices are still unchanged | Check the latest price timestamp. The app can reuse a recent sample or show the last good prices during a cooldown. |
-| GitHub access denied | Sign into the account invited to this private repo. For app updates, use that same account when the tray opens GitHub sign-in. |
+| Software update check failed | Make sure GitHub is reachable, then choose **Retry software update check** in the tray. |
 | The tray icon seems missing | Check the hidden-icons arrow in the Windows notification area. |
 
 If you need help, open an [issue](https://github.com/KingShujin/Shujin-Lootfilter/issues/new) with your game version, league, and the action that failed. Logs are in `%LOCALAPPDATA%\EviMarketFilter`. Remove account details before sharing anything.
