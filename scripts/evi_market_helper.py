@@ -28,7 +28,7 @@ from evi_drop_panel import DropPanel
 from evi_equipment_panel import EquipmentPanel
 from evi_item_appearance import ItemAppearance, color_hex
 from evi_filter_backups import FilterBackups, read_filter_backup, write_filter_backup
-from evi_filter_reload import PREFERENCES, STATUS, read_json
+from evi_filter_reload import PREFERENCES, SELECTION, STATUS, read_json, request_evi_selection
 from evi_price_tooltip import Inspector, preferences as tooltip_preferences, save_preferences as save_tooltip_preferences
 from evi_base_opportunities import BASES, opportunity
 from evi_item_pricing import ITEMS_CACHE, canonical_base, parse_item
@@ -40,7 +40,7 @@ from refresh_market_filter import (DEFAULT_LEAGUE, MAX_QUOTE_AGE, cached_filter,
                                    unique_market_rank, valued_stack_ranks)
 from market_currency_settings import (
     APPEARANCE_DEFAULTS, EQUIPMENT_RARITIES, EQUIPMENT_SLOTS, POE1_SLOTS, ITEM_VISIBILITY_MODES, MARKET_RULE_FIELDS,
-    REFRESH_STATUS_PATH, SETTINGS_PATH, SNAPSHOT_PATH, MANAGED_FILTER_NAMES,
+    FILTER_NAME, REFRESH_STATUS_PATH, SETTINGS_PATH, SNAPSHOT_PATH, MANAGED_FILTER_NAMES,
     appearance, atomic_write, bounded_integer, item_filter_identity, item_visibility,
     minimum_market_rank, normalize_filter_rules, profile_for, read_settings, utc_now,
 )
@@ -148,11 +148,41 @@ class MarketHelper:
         self.settings = read_settings()
         self.profile_key = poe1.PROFILE if self.game == poe1.PROFILE else self.snapshot["league"]
         self.profile = profile_for(self.settings, self.profile_key, self.snapshot)
-        self.rules = self.profile["rules"]
+        self.followed_filter = None
+        self.preset_stamp = None
+        self.following_preset = None
+        if self.game == "PoE 2":
+            try:
+                self.followed_filter = game_filter_directory() / FILTER_NAME
+            except (OSError, ValueError, subprocess.SubprocessError, ElementTree.ParseError):
+                pass
+        self.sync_effective_rules()
         self.equipment_slots = POE1_SLOTS if self.game == poe1.PROFILE else EQUIPMENT_SLOTS
         self.catalog = () if self.game == poe1.PROFILE else read_json(ITEMS_CACHE).get("result", ())
         self.drop_definitions = families(self.game)
         self.drop_families = {family.key: family.title for family in self.drop_definitions}
+
+    def sync_effective_rules(self):
+        local = self.profile["rules"]
+        old = getattr(self, "rules", None)
+        previous = self.following_preset
+        if (self.followed_filter is None or local.get("native_active")
+                or shared_preset.publisher_for(self.followed_filter.parent, self.profile_key)):
+            self.following_preset = self.preset_stamp = None
+        else:
+            stamps = []
+            for path in (self.followed_filter, shared_preset.APPLIED, shared_preset.CACHE):
+                try:
+                    stat = path.stat()
+                    stamps.append((stat.st_mtime_ns, stat.st_size))
+                except OSError:
+                    stamps.append(None)
+            stamps = tuple(stamps)
+            if stamps != self.preset_stamp:
+                self.following_preset = shared_preset.applied_preset(self.followed_filter)
+                self.preset_stamp = stamps
+        self.rules = self.following_preset["rules"] if self.following_preset else local
+        return self.rules != old or previous != self.following_preset
 
     def switch_game(self, _event=None):
         game = self.game_option.get()
@@ -593,7 +623,7 @@ class MarketHelper:
                          state="normal" if available else "disabled")
         if self.game == "PoE 2":
             menu.add_command(label="Compare copied item…", command=self.open_price_check)
-        can_edit = item_filter_identity(key) is not None
+        can_edit = not self.following_preset and item_filter_identity(key) is not None
         if can_edit:
             visibility = menu_for(menu)
             chosen = item_visibility(self.rules).get(key, {}).get("mode", "auto")
@@ -886,7 +916,7 @@ class MarketHelper:
                              self.item_corrupted.get(), dict(self.selected_style))
 
     def capture_item_draft(self):
-        if self.current_item is None or self.rule_saved is None or self.loading_rule:
+        if self.following_preset or self.current_item is None or self.rule_saved is None or self.loading_rule:
             return
         key = self.draft_key(self.current_item)
         draft = self.item_draft()
@@ -915,7 +945,7 @@ class MarketHelper:
             self.tree.see(name)
         rule = item_visibility(self.rules).get(name, {})
         self.rule_saved = ItemRuleDraft.from_rule(name, rule) if name is not None else None
-        draft = self.rule_drafts.get(self.draft_key(name)) or ItemRuleDraft.from_rule(name, rule)
+        draft = (None if self.following_preset else self.rule_drafts.get(self.draft_key(name))) or ItemRuleDraft.from_rule(name, rule)
         self.loading_rule = True
         try:
             self.item_mode.set(draft.visibility)
@@ -934,7 +964,8 @@ class MarketHelper:
         self.update_preview()
 
     def update_item_controls(self):
-        can_edit = self.current_item in self.rows and item_filter_identity(self.current_item) is not None
+        can_edit = (not self.following_preset and self.current_item in self.rows
+                    and item_filter_identity(self.current_item) is not None)
         self.item_mode_input.configure(state="readonly" if can_edit else "disabled")
         stackable = self.is_stack_row(self.current_item)
         value_rule = self.item_mode.get() == "Minimum value"
@@ -943,7 +974,7 @@ class MarketHelper:
         self.item_mode_input.configure(values=tuple(label for _, label in self.visibility_modes(self.current_item)))
         stack_rule = stackable and (value_rule or self.item_mode.get() == "Minimum stack")
         self.item_minimum_input.configure(state="normal" if can_edit and stack_rule else "disabled")
-        if can_edit and stack_rule:
+        if (can_edit or self.following_preset) and stack_rule:
             self.stack_row.grid()
         else:
             self.stack_row.grid_remove()
@@ -957,7 +988,7 @@ class MarketHelper:
             self.discard_rule_button.pack(side="right", padx=(0, 8))
         elif not dirty:
             self.discard_rule_button.pack_forget()
-        self.rule_editor_status.set("Unsaved changes" if dirty else "")
+        self.rule_editor_status.set("Published rules · read only" if self.following_preset else "Unsaved changes" if dirty else "")
         self.item_style_button.configure(state="normal" if can_edit else "disabled",
                                          text="Colors & sounds… · Custom" if self.selected_style else "Colors & sounds…")
         self.condition_button.configure(state="normal" if can_edit and not stackable else "disabled")
@@ -1029,6 +1060,8 @@ class MarketHelper:
             self.conditions_panel.grid()
 
     def save_item_rule(self):
+        if self.following_preset:
+            return
         key = self.current_item
         if key not in self.rows or not item_filter_identity(key):
             return
@@ -1055,6 +1088,8 @@ class MarketHelper:
             self.status.set(f"Could not save the item rule. {error}")
 
     def edit_item_style(self):
+        if self.following_preset:
+            return
         if self.current_item not in self.rows:
             return
         inherited = {}
@@ -1155,6 +1190,8 @@ class MarketHelper:
             ttk.Checkbutton(market, text="Auto-reload when entering a hideout", variable=reload_enabled).grid(
                 row=0, columnspan=2, sticky="w", pady=(0, 12))
         rules = self.rules
+        following = self.following_preset is not None
+        draft_personal = self.profile["rules"]
         market_fields = [(key, label) for key, label, _, _ in MARKET_RULE_FIELDS
                          if self.game == "PoE 2" or not key.startswith("unique_")]
         values = {}
@@ -1257,12 +1294,17 @@ class MarketHelper:
         if select_equipment:
             tabs.select(drop_panel)
             drop_panel.tabs.select(equipment_tab)
-        draft_library, current_filter, current_mode = native_library(rules)
+        draft_library, current_filter, current_mode = native_library(draft_personal)
         personal_source = "Evi Market Adaptive"
         active_filter = tk.StringVar(value=current_filter or personal_source)
         filter_mode = tk.StringVar(value=current_mode)
 
         def draft_rules():
+            source = {"native_filters": draft_library,
+                      "native_active": "" if active_filter.get() == personal_source else active_filter.get(),
+                      "native_mode": filter_mode.get()}
+            if following:
+                return normalize_filter_rules({**draft_personal, **source})
             result = {**rules, **{key: var.get().strip() for key, var in values.items()}}
             result["item_visibility"] = draft_items
             result["minimum_market_rank"] = market_rank_options.index(market_rank.get())
@@ -1270,9 +1312,7 @@ class MarketHelper:
                 category: [var.get().strip() for var in entries] for category, entries in tier_entries.items()
             }
             result["drop_visibility"] = drop_panel.rules()
-            result["native_filters"] = draft_library
-            result["native_active"] = "" if active_filter.get() == personal_source else active_filter.get()
-            result["native_mode"] = filter_mode.get()
+            result.update(source)
             result.update(equipment_tab.rules())
             try:
                 style = {key: var.get() for key, var in style_vars.items()}
@@ -1292,10 +1332,19 @@ class MarketHelper:
             return normalized
 
         def load_draft(incoming):
+            nonlocal draft_personal
             normalized = normalize_filter_rules(incoming, self.snapshot)
             library, selected, mode = native_library(normalized)
             for source in library.values():
                 check_game(source, self.game)
+            draft_personal = normalized
+            if following:
+                draft_library.clear()
+                draft_library.update(library)
+                active_filter.set(selected or personal_source)
+                filter_mode.set(mode)
+                update_library()
+                return
             drop_panel.load(normalized)
             equipment_tab.load(normalized)
             load_tiers(normalized)
@@ -1342,8 +1391,9 @@ class MarketHelper:
             try:
                 compile_filter = poe1.cached_filter if self.game == poe1.PROFILE else cached_filter
                 rules = draft_rules()
-                following = (self.game == "PoE 2" and active_filter.get() == personal_source
-                             and not shared_preset.PUBLISH.is_file() and shared_preset.cached_preset())
+                following = (self.followed_filter is not None and active_filter.get() == personal_source
+                             and not shared_preset.publisher_for(self.followed_filter.parent, self.profile_key)
+                             and (self.following_preset or shared_preset.cached_preset()))
                 output, priced = compile_filter(self.snapshot, {**self.profile, "rules": following["rules"] if following else rules}, utc_now())
             except (ValueError, ArithmeticError) as exc:
                 error.set(str(exc))
@@ -1705,10 +1755,15 @@ class MarketHelper:
                 if reload_enabled.get() != self.auto_reload.get():
                     atomic_write(PREFERENCES, json.dumps({**read_json(PREFERENCES), "enabled": reload_enabled.get()}))
                     self.auto_reload.set(reload_enabled.get())
-                changed_filter = result != self.rules
+                changed_filter = result != self.profile["rules"]
                 if changed_filter:
                     self.persist_rules(result)
                     self.load_item(self.current_item)
+                if self.game == "PoE 2":
+                    if active_filter.get() == personal_source:
+                        request_evi_selection(game_filter_directory())
+                    else:
+                        SELECTION.unlink(missing_ok=True)
             except (OSError, ValueError, KeyError, ElementTree.ParseError, subprocess.SubprocessError) as exc:
                 error.set(f"Could not save settings. {exc}")
                 return
@@ -1721,6 +1776,16 @@ class MarketHelper:
                 self.status.set("Settings saved.")
 
         dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        if following:
+            def lock_controls(container):
+                for child in container.winfo_children():
+                    if isinstance(child, (ttk.Entry, ttk.Button, ttk.Checkbutton, ttk.Radiobutton)):
+                        if not isinstance(child, ttk.Checkbutton) or str(child.cget("variable")) != str(reload_enabled):
+                            child.state(["disabled"])
+                    lock_controls(child)
+            for view in (drop_panel, market, alerts):
+                lock_controls(view)
+            error.set("Showing published rules. Choose another filter source to use personal rules.")
         footer = ttk.Frame(body)
         footer.grid(row=3, column=0, sticky="ew", pady=(8, 0))
         ttk.Button(footer, text="Save settings", style="Accent.TButton", command=commit).pack(side="right")
@@ -1735,15 +1800,19 @@ class MarketHelper:
         updated = datetime.fromisoformat(stamp).astimezone() if stamp else None
         detail = state or (f"Prices updated {updated:%H:%M} local time" if updated else "Waiting for prices")
         active = self.rules.get("native_active") or "Evi Market Adaptive"
+        if self.following_preset:
+            active = "Evi Market Adaptive · Following"
         league = self.snapshot["league"] or self.game
         if self.game == poe1.PROFILE and self.snapshot.get("league_request", "") != self.rules.get("poe1_league", ""):
             league = self.rules.get("poe1_league") or "Current PoE 1 league"
             detail = "Refresh all prices to load this league"
         floor = self.rules.get("pickup_floor")
-        if floor and fresh_value_snapshot(self.snapshot, utc_now(), self.rules, self.game):
-            quote = pickup_floor_chaos(floor, self.snapshot.get("raw_prices", self.snapshot["prices"]))
-            if quote is not None:
-                detail += f"  |  Floor {floor} ≈ {quote:.4g}c"
+        if floor:
+            detail += f"  |  Floor {floor}"
+            if fresh_value_snapshot(self.snapshot, utc_now(), self.rules, self.game):
+                quote = pickup_floor_chaos(floor, self.snapshot.get("raw_prices", self.snapshot["prices"]))
+                if quote is not None:
+                    detail += f" ≈ {quote:.4g}c"
         self.market_status.set(f"{league}  |  {active}  |  {detail}")
 
     def persist_rules(self, rules):
@@ -1763,7 +1832,7 @@ class MarketHelper:
         settings["profiles"][self.profile_key] = desired
         atomic_write(SETTINGS_PATH, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
         self.profile = desired
-        self.rules = rules
+        self.sync_effective_rules()
         self.settings = settings
         self.redraw()
         self.update_preview()
@@ -1820,6 +1889,8 @@ class MarketHelper:
     def update_reload_status(self):
         if self.game == poe1.PROFILE:
             self.reload_status.set("Select Evi Market Adaptive in PoE 1 and reload after changes.")
+        elif SELECTION.is_file():
+            self.reload_status.set("Evi Market Adaptive is ready to select in PoE 2. It will be selected automatically when PoE closes.")
         elif self.auto_reload.get():
             self.reload_status.set(read_json(STATUS).get("message", "Waiting for the reload helper."))
         else:
@@ -1836,7 +1907,6 @@ class MarketHelper:
             self.settings = read_settings()
             self.profile_key = snapshot["league"]
             self.profile = profile_for(self.settings, self.profile_key, snapshot)
-            self.rules = self.profile["rules"]
             self.copied_rows.clear()
             self.copied_items.clear()
             self.row_quotes.clear()
@@ -1844,9 +1914,16 @@ class MarketHelper:
         elif snapshot.get("updated") != self.snapshot.get("updated"):
             self.row_quotes.clear()
         elif snapshot.get("settings_revision") == self.snapshot.get("settings_revision"):
+            if self.sync_effective_rules():
+                self.redraw()
+                self.load_item(self.current_item, keep_draft=False)
+                self.update_market_status()
             return
         self.snapshot = snapshot
+        changed_rules = self.sync_effective_rules()
         self.redraw()
+        if changed_rules:
+            self.load_item(self.current_item, keep_draft=False)
         self.update_market_status()
         self.update_preview()
 

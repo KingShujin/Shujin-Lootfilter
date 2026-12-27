@@ -3,6 +3,7 @@
 import argparse
 import ctypes as ct
 from ctypes import wintypes as wt
+import csv
 from dataclasses import dataclass
 import hashlib
 import json
@@ -10,6 +11,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import re
+import subprocess
 import time
 from uuid import uuid4
 
@@ -18,6 +20,7 @@ from market_currency_settings import FILTER_NAME, MANAGED_FILTER_NAMES, STATE_DI
 PREFERENCES = STATE_DIR / "reload-settings.json"
 REQUEST = STATE_DIR / "reload-request.json"
 STATUS = STATE_DIR / "reload-status.json"
+SELECTION = STATE_DIR / "filter-selection.json"
 TASK_NAME = "Evi Market Adaptive - Reload in Hideout"
 CLIENT_LINE = re.compile(r"^\S+ \S+ (\d+) \S+ \[(?:DEBUG|INFO|WARN|ERROR) Client (\d+)\] (.*)$")
 AREA = re.compile(r'^Generating level \d+ area "([^"]+)"')
@@ -248,14 +251,69 @@ def matching_reload_request(path, signature, last_request, request):
 
 
 def selected_managed_filter(directory):
-    config = directory / "poe2_production_Config.ini"
+    value = selected_filter_value(directory)
     names = {name.casefold(): name for name in MANAGED_FILTER_NAMES}
-    for line in config.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-        key, _, value = line.partition("=")
-        if key.strip().casefold() == "item_filter":
-            name = names.get(value.strip().casefold())
-            return directory / name if name else None
-    return None
+    name = names.get(value.casefold())
+    return directory / name if name else None
+
+
+FILTER_SETTING = re.compile(r"(?im)^(item_filter[ \t]*=[ \t]*)([^\r\n]*)(?=\r?$)")
+
+
+def selected_filter_value(directory):
+    config = (directory / "poe2_production_Config.ini").read_text(encoding="utf-8-sig", errors="replace")
+    match = FILTER_SETTING.search(config)
+    return match[2].strip() if match else ""
+
+
+def request_evi_selection(directory):
+    current = selected_filter_value(directory)
+    if current.casefold() == FILTER_NAME.casefold():
+        SELECTION.unlink(missing_ok=True)
+        return
+    atomic_write(SELECTION, json.dumps({"directory": str(directory), "previous": current, "id": uuid4().hex}))
+
+
+def client_running():
+    try:
+        result = subprocess.run(["tasklist.exe", "/FO", "CSV", "/NH"], capture_output=True,
+                                encoding="oem", errors="replace", timeout=4, check=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        return any(row and row[0].casefold() in CLIENTS for row in csv.reader(result.stdout.splitlines()))
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def apply_pending_selection(directory):
+    request = read_json(SELECTION)
+    if not isinstance(request, dict) or request.get("directory") != str(directory):
+        return
+    config_path = directory / "poe2_production_Config.ini"
+    original = config_path.read_bytes()
+    try:
+        config = original.decode("utf-8")
+    except UnicodeError:
+        return
+    match = FILTER_SETTING.search(config)
+    current = match[2].strip() if match else ""
+    if current.casefold() == FILTER_NAME.casefold() or current != request.get("previous"):
+        if read_json(SELECTION) == request:
+            SELECTION.unlink(missing_ok=True)
+        return
+    if not (directory / FILTER_NAME).is_file() or client_running():
+        return
+    if match:
+        updated = FILTER_SETTING.sub(lambda entry: entry[1] + FILTER_NAME, config, count=1)
+    else:
+        section = re.search(r"(?im)^\[UI\]([^\S\r\n]*)(\r?\n)", config)
+        if not section:
+            return
+        updated = config[:section.end()] + f"item_filter={FILTER_NAME}{section[2]}" + config[section.end():]
+    if config_path.read_bytes() != original or read_json(SELECTION) != request:
+        return
+    atomic_write(config_path, updated)
+    if read_json(SELECTION) == request:
+        SELECTION.unlink(missing_ok=True)
 
 
 def read_json(path):
@@ -280,6 +338,7 @@ def watch(directory, client_log):
     request_key, request = None, {}
     attempted = None
     last_status = None
+    next_selection_check = 0
 
     def status(message):
         nonlocal last_status
@@ -292,6 +351,9 @@ def watch(directory, client_log):
     while True:
         try:
             system.pump_messages()
+            if time.monotonic() >= next_selection_check:
+                next_selection_check = time.monotonic() + 5
+                apply_pending_selection(directory)
             arrival = tail.read()
             prefs = read_json(PREFERENCES)
             automatic = prefs.get("enabled") is True

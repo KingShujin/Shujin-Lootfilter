@@ -344,6 +344,36 @@ class FilterManagementTests(TestCase):
 
 
 class ReloadTests(TestCase):
+    def test_saved_source_is_selected_when_the_client_is_closed(self):
+        import evi_filter_reload as reload_helper
+
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            config = directory / "poe2_production_Config.ini"
+            original = b"\xef\xbb\xbf[UI]\r\nitem_filter=Other.filter\r\nitem_filter_loaded_successfully=Other.filter\r\n"
+            config.write_bytes(original)
+            (directory / updater.FILTER_NAME).write_text("Show\n", encoding="utf-8")
+            with patch.object(reload_helper, "SELECTION", directory / "selection.json"), patch.object(
+                reload_helper, "client_running", return_value=True
+            ) as running:
+                reload_helper.request_evi_selection(directory)
+                reload_helper.apply_pending_selection(directory)
+                self.assertEqual(config.read_bytes(), original)
+                running.return_value = False
+                reload_helper.apply_pending_selection(directory)
+                self.assertEqual(config.read_bytes(), original.replace(
+                    b"item_filter=Other.filter", b"item_filter=Evi Market Adaptive.filter"
+                ))
+                self.assertFalse(reload_helper.SELECTION.exists())
+
+                config.write_bytes(original)
+                reload_helper.request_evi_selection(directory)
+                manual = original.replace(b"item_filter=Other.filter", b"item_filter=Manual.filter")
+                config.write_bytes(manual)
+                reload_helper.apply_pending_selection(directory)
+                self.assertEqual(config.read_bytes(), manual)
+                self.assertFalse(reload_helper.SELECTION.exists())
+
     def test_same_area_persists_each_successful_reload_signature(self):
         import evi_filter_reload as reload_helper
         with TemporaryDirectory() as temp:

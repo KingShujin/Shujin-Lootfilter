@@ -10,6 +10,21 @@ import refresh_market_filter as market
 
 
 class SharedFilterTests(TestCase):
+    def test_only_registered_live_directory_and_league_can_publish(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            live = folder / "live"
+            marker = folder / "publisher"
+            marker.write_text(json.dumps({"directory": str(live.resolve()), "league": "Trade"}), encoding="utf-8")
+            with patch.multiple(shared, STATE_DIR=folder, PUBLISH=marker, STATUS=folder / "status.json"), patch.object(
+                shared, "publish_preset"
+            ) as publish:
+                self.assertIsNone(shared.current_preset({}, directory=folder / "test", league="Trade"))
+                self.assertIsNone(shared.current_preset({}, directory=live, league="Wrong league"))
+                publish.assert_not_called()
+                self.assertIsNotNone(shared.current_preset({}, directory=live, league="Trade"))
+                publish.assert_called_once()
+
     def test_uploads_changed_rules_and_skips_duplicate_rebuilds(self):
         with TemporaryDirectory() as temp, patch.multiple(
             shared, PUBLISHED=Path(temp) / "published"
@@ -40,11 +55,17 @@ class SharedFilterTests(TestCase):
             folder = Path(temp)
             other = folder / "Other.filter"
             other.write_text("Show\n", encoding="utf-8")
-            followed = shared.SHARED_HEADER + "revision\nHide\n"
-            path = market.publish_managed_filters(folder, "Show\n", shared_body=followed)
-            reload.assert_called_once_with(path)
-            market.publish_managed_filters(folder, "Show\n")
-            self.assertEqual(path.read_text(encoding="utf-8"), followed)
-            market.publish_managed_filters(folder, "Show\n", use_personal=True)
-            self.assertEqual(path.read_text(encoding="utf-8"), "Show\n")
-            self.assertEqual(other.read_text(encoding="utf-8"), "Show\n")
+            preset = shared.make_preset({"pickup_floor": "1c"})
+            body = shared.SHARED_HEADER + preset["revision"] + "\nHide\n"
+            with patch.multiple(shared, APPLIED=folder / "applied.json", CACHE=folder / "downloaded.json"):
+                path = market.publish_managed_filters(folder, "Show\n", followed=(body, preset))
+                reload.assert_called_once_with(path)
+                newer = shared.make_preset({"pickup_floor": "2c"})
+                shared.CACHE.write_text(json.dumps(newer), encoding="utf-8")
+                market.publish_managed_filters(folder, "Show\n")
+                self.assertEqual(path.read_text(encoding="utf-8"), body)
+                self.assertEqual(shared.applied_preset(path), preset)
+                market.publish_managed_filters(folder, "Show\n", use_personal=True)
+                self.assertIsNone(shared.applied_preset(path))
+                self.assertEqual(path.read_text(encoding="utf-8"), "Show\n")
+                self.assertEqual(other.read_text(encoding="utf-8"), "Show\n")

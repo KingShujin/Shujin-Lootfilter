@@ -14,9 +14,10 @@ from market_currency_settings import STATE_DIR, atomic_write, normalize_filter_r
 REPOSITORY = "KingShujin/Shujin-Lootfilter"
 BRANCH = "shujin-filter"
 FILE = "poe2.json"
-URL = f"https://raw.githubusercontent.com/{REPOSITORY}/{BRANCH}/{FILE}"
+URL = f"https://api.github.com/repos/{REPOSITORY}/contents/{FILE}?ref={BRANCH}"
 PUBLISH = STATE_DIR / "publish-shujin-preset"
 CACHE = STATE_DIR / "shared-shujin-poe2.json"
+APPLIED = STATE_DIR / "applied-shujin-poe2.json"
 PUBLISHED = STATE_DIR / "published-shujin-revision"
 STATUS = STATE_DIR / "shared-shujin-status.json"
 MAX_BYTES = 512 * 1024
@@ -78,12 +79,43 @@ def status_message():
     return _read_status().get("message", "")
 
 
-def cached_preset():
+def publisher_for(directory, league):
     try:
-        with CACHE.open("rb") as source:
+        registration = json.loads(PUBLISH.read_text(encoding="utf-8"))
+        return (isinstance(registration, dict) and registration.get("league") == league
+                and str(directory.resolve()).casefold() == str(registration.get("directory", "")).casefold())
+    except (OSError, ValueError):
+        return False
+
+
+def cached_preset(path=None):
+    try:
+        with (path or CACHE).open("rb") as source:
             return parse_preset(source.read(MAX_BYTES + 1))
     except (OSError, ValueError, ArithmeticError):
         return None
+
+
+def applied_preset(filter_path):
+    """Return the rules matching the installed filter rather than a newer pending download."""
+    try:
+        with filter_path.open(encoding="utf-8-sig") as source:
+            marker = source.readline(256).strip()
+    except (OSError, UnicodeError):
+        return None
+    if not marker.startswith(SHARED_HEADER):
+        return None
+    expected = marker.removeprefix(SHARED_HEADER)
+    for path in (APPLIED, CACHE):
+        preset = cached_preset(path)
+        if preset and preset["revision"] == expected:
+            return preset
+    return None
+
+
+def record_applied(preset):
+    if cached_preset(APPLIED) != preset:
+        atomic_write(APPLIED, json.dumps(preset, ensure_ascii=False) + "\n")
 
 
 def _github(cli, method, endpoint, payload=None):
@@ -118,9 +150,22 @@ def publish_preset(preset):
     atomic_write(PUBLISHED, identifier + "\n")
 
 
-def current_preset(rules, *, force_check=False):
-    # Owner mode is local to the publishing PC and never travels in a preset.
-    if PUBLISH.is_file():
+def download_preset():
+    request = Request(URL, headers={"User-Agent": "Shujin-Lootfilter",
+                                    "Accept": "application/vnd.github+json", "Cache-Control": "no-cache"})
+    with urlopen(request, timeout=6) as response:
+        envelope = response.read(MAX_BYTES * 2 + 1)
+    if len(envelope) > MAX_BYTES * 2:
+        raise ValueError("Published preset response is too large.")
+    file = json.loads(envelope)
+    if not isinstance(file, dict) or file.get("encoding") != "base64" or not isinstance(file.get("content"), str):
+        raise ValueError("Invalid published preset response.")
+    return parse_preset(base64.b64decode("".join(file["content"].split()), validate=True))
+
+
+def current_preset(rules, *, directory, league, force_check=False):
+    # Only the registered filter directory and league can publish.
+    if publisher_for(directory, league):
         preset = make_preset(rules)
         try:
             publish_preset(preset)
@@ -136,10 +181,7 @@ def current_preset(rules, *, force_check=False):
     if not force_check and isinstance(checked, (float, int)) and 0 <= time.time() - checked < CHECK_INTERVAL:
         return cached
     try:
-        request = Request(URL, headers={"User-Agent": "Shujin-Lootfilter",
-                                        "Cache-Control": "no-cache"})
-        with urlopen(request, timeout=6) as response:
-            preset = parse_preset(response.read(MAX_BYTES + 1))
+        preset = download_preset()
         if preset != cached:
             atomic_write(CACHE, json.dumps(preset, ensure_ascii=False) + "\n")
         _status("Published rules are up to date.")

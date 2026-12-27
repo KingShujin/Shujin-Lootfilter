@@ -22,4 +22,4 @@ Check the installer choices, signed archive, bundled Python, tray action, and th
 
 Put the direct Windows installer link at the top of the release notes. Keep the installer filename the same so the README's latest-release download link remains valid.
 
-The PoE 2 preset is published independently of app versions on the `shujin-filter` branch. Only the owner's PC sets `publish-shujin-preset` under `%LOCALAPPDATA%\EviMarketFilter` and uses its authenticated GitHub CLI to publish changes. Installed followers read the public preset with no account required.
+The PoE 2 preset is published independently of app versions on the `shujin-filter` branch. Only the owner's PC sets `publish-shujin-preset` under `%LOCALAPPDATA%\EviMarketFilter`. The JSON file contains the absolute filter `directory` and the exact `league` allowed to publish. That PC uses its authenticated GitHub CLI. Installed followers read the public preset with no account required.
