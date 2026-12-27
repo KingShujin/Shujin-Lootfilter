@@ -111,6 +111,7 @@ class MarketHelper:
         self.selected_style = {}
         self.rows = {}
         self.pending = None
+        self.refresh_launcher = None
         self.pending_rebuild = None
         self.pending_quote = None
         self.active_market_menu = None
@@ -171,7 +172,6 @@ class MarketHelper:
         self.load_item(FEATURED[0] if FEATURED[0] in self.rows else None)
         self.update_market_status()
         self.update_reload_status()
-        self.price_button.configure(state="disabled" if self.game == poe1.PROFILE else "normal")
         self.browse_button.configure(state="disabled" if self.game == poe1.PROFILE else "normal")
         self.status.set("")
 
@@ -257,9 +257,9 @@ class MarketHelper:
         reload_bar.pack(fill="x", pady=(0, 10))
         ttk.Label(reload_bar, textvariable=self.reload_status, style="Muted.TLabel").pack(
             side="left")
-        self.price_button = ttk.Button(reload_bar, text="Price check", command=self.open_price_check,
-                                       state="disabled" if self.game == poe1.PROFILE else "normal")
-        self.price_button.pack(side="right")
+        self.refresh_button = ttk.Button(reload_bar, text="Refresh all prices", command=self.refresh)
+        self.refresh_button.pack(side="right")
+        self.root.bind("<Control-Shift-P>", lambda _event: self.open_price_check())
         self.update_reload_status()
 
         toolbar = ttk.Frame(body)
@@ -269,8 +269,6 @@ class MarketHelper:
                                              state="disabled" if self.game == poe1.PROFILE else "normal")
         self.browse_button.pack(side="left")
         ttk.Button(toolbar, text="Use copied item", command=self.use_copied_item).pack(side="left", padx=(12, 0))
-        self.refresh_button = ttk.Button(toolbar, text="Refresh prices", command=self.refresh)
-        self.refresh_button.pack(side="right")
         ttk.Button(toolbar, text="Settings", command=self.edit_rules).pack(side="right", padx=(0, 8))
 
         content = ttk.Frame(body)
@@ -372,6 +370,8 @@ class MarketHelper:
         self.apply_button.pack(side="right")
 
     def open_price_check(self):
+        if self.game != "PoE 2":
+            return
         if self.inspector and self.inspector.window.winfo_exists():
             self.inspector.window.deiconify()
             self.inspector.window.lift()
@@ -509,8 +509,8 @@ class MarketHelper:
         available = self.pending_quote is None and lookup is not None
         menu.add_command(label="Refresh price", command=lambda: self.refresh_row(key),
                          state="normal" if available else "disabled")
-        if not lookup:
-            menu.add_command(label="No targeted price source", state="disabled")
+        if self.game == "PoE 2":
+            menu.add_command(label="Compare copied item…", command=self.open_price_check)
         can_edit = item_filter_identity(key) is not None
         if can_edit:
             visibility = menu_for(menu)
@@ -1058,7 +1058,7 @@ class MarketHelper:
             entry = market_entries[key] = ttk.Entry(market, textvariable=values[key], width=14)
             entry.grid(row=row, column=1, sticky="ew")
         ttk.Label(market, text="Price alerts require qualifying market evidence. " + ("Unique price estimates require at least five comparables." if self.game == "PoE 2" else
-                   "Refresh prices uses the named trade league or poe.ninja’s current challenge league."),
+                   "Refresh all prices uses the named trade league or poe.ninja’s current challenge league."),
                   style="Muted.TLabel", wraplength=480, justify="left").grid(
                       row=len(market_fields)+1, columnspan=2, sticky="w", pady=(12, 0))
 
@@ -1596,7 +1596,7 @@ class MarketHelper:
         league = self.snapshot["league"] or self.game
         if self.game == poe1.PROFILE and self.snapshot.get("league_request", "") != self.rules.get("poe1_league", ""):
             league = self.rules.get("poe1_league") or "Current PoE 1 league"
-            detail = "Refresh prices to load this league"
+            detail = "Refresh all prices to load this league"
         floor = self.rules.get("pickup_floor")
         if floor and fresh_value_snapshot(self.snapshot, utc_now(), self.rules, self.game):
             quote = pickup_floor_chaos(floor, self.snapshot.get("raw_prices", self.snapshot["prices"]))
@@ -1635,36 +1635,31 @@ class MarketHelper:
     def refresh(self):
         if self.pending or self.refreshing_poe1:
             return
+        if self.pending_rebuild is not None:
+            self.status.set("Wait for the current filter rebuild before refreshing prices.")
+            return
         remaining = paused_until("exchange") - utc_now().timestamp()
         if remaining > 0:
             self.status.set(f"poe.ninja is paused for {ceil(remaining)}s. Saved prices remain active.")
             return
+        self.refresh_button.configure(state="disabled", text="Refreshing prices…")
+        self.apply_button.configure(state="disabled")
+        self.status.set("Refreshing current-league market prices and rebuilding the filter…")
         if self.game == poe1.PROFILE:
-            if self.pending_rebuild is None:
-                self.refreshing_poe1 = True
-                self.refresh_button.configure(state="disabled")
-                self.apply_button.configure(state="disabled")
-                self.status.set("Fetching PoE 1 challenge league prices…")
-                self.pending_rebuild = self.rebuild_worker.submit(
-                    lambda: poe1.publish(game_filter_directory(poe1.PROFILE), refresh=True))
-            return
-        try:
-            self.start_refresh()
-        except (OSError, subprocess.SubprocessError) as error:
-            self.status.set(f"Unable to start refresh. {error}")
+            self.refreshing_poe1 = True
+            self.pending_rebuild = self.rebuild_worker.submit(
+                lambda: poe1.publish(game_filter_directory(poe1.PROFILE), refresh=True))
+        else:
+            self.pending = (self.snapshot["updated"], utc_now())
+            self.refresh_launcher = self.rebuild_worker.submit(self.start_refresh)
 
-    def start_refresh(self):
-        requested = utc_now()
+    @staticmethod
+    def start_refresh():
         result = subprocess.run(["schtasks.exe", "/Run", "/TN", TASK_NAME],
                                 capture_output=True, text=True, timeout=5,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         if result.returncode:
-            self.status.set((result.stderr or result.stdout).strip())
-            return
-        self.pending = (self.snapshot["updated"], requested)
-        self.refresh_button.configure(state="disabled")
-        self.apply_button.configure(state="disabled")
-        self.status.set("Updating market prices and writing the filter…")
+            raise OSError((result.stderr or result.stdout).strip() or "Windows could not start the refresh task.")
 
     def update_reload_status(self):
         if self.game == poe1.PROFILE:
@@ -1675,6 +1670,12 @@ class MarketHelper:
             self.reload_status.set("Use Reload Filter in PoE 2.")
 
     def poll_snapshot(self):
+        if self.refresh_launcher is not None and self.refresh_launcher.done():
+            launch, self.refresh_launcher = self.refresh_launcher, None
+            try:
+                launch.result()
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.finish_refresh(f"Unable to start refresh. {exc}")
         if self.pending_rebuild is not None and self.pending_rebuild.done():
             future, self.pending_rebuild = self.pending_rebuild, None
             if not self.pending:
@@ -1693,7 +1694,7 @@ class MarketHelper:
                 action = "refresh PoE 1 prices" if self.refreshing_poe1 else "rebuild the saved filter"
                 self.status.set(f"Could not {action}. {error}")
             if self.refreshing_poe1:
-                self.refresh_button.configure(state="normal")
+                self.refresh_button.configure(state="normal", text="Refresh all prices")
             self.refreshing_poe1 = False
             if self.rebuild_requested_again:
                 self.rebuild_requested_again = False
@@ -1710,7 +1711,7 @@ class MarketHelper:
                 self.redraw()
                 self.update_market_status()
                 self.update_preview()
-            if self.pending:
+            if self.pending and self.refresh_launcher is None:
                 previous, requested = self.pending
                 refresh = read_json(REFRESH_STATUS_PATH)
                 same_attempt = (refresh.get("operation") == "market" and
@@ -1726,12 +1727,13 @@ class MarketHelper:
                 elif (utc_now() - requested).total_seconds() >= 240:
                     self.finish_refresh("Refresh has not applied. Check the refresh log or retry.")
         except (OSError, ValueError, KeyError):
-            pass
+            if self.pending and (utc_now() - self.pending[1]).total_seconds() >= 240:
+                self.finish_refresh("Refresh status unavailable. Saved prices are still displayed.")
         self.root.after(1800, self.poll_snapshot)
 
     def finish_refresh(self, message):
         self.pending = None
-        self.refresh_button.configure(state="normal")
+        self.refresh_button.configure(state="normal", text="Refresh all prices")
         if self.pending_rebuild is None:
             self.apply_button.configure(state="normal")
         self.status.set(message)

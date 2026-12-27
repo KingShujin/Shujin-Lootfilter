@@ -27,7 +27,7 @@ The filter and market table use the market rarity scale. The name and minimap al
 
 The standalone filter never imports the old template. The updater refreshes every 30 minutes and logs to **LocalAppData → EviMarketFilter → refresh.log**. If a refresh fails, it keeps a recent strict filter for the same league. With no qualifying snapshot or one at least two hours old, it writes a filter with currency and essential drops and resumes resale rules at the next successful refresh.
 
-Open **Evi Market Adaptive** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Price check**. **Refresh prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. The **Shujin Lootfilter** tray menu can rebuild from saved prices and queue one guarded PoE 2 reload. You can also use **Reload Filter** in-game.
+Open **Evi Market Adaptive** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Compare copied item** from a Market items row. **Refresh all prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. The **Shujin Lootfilter** tray menu can rebuild from saved prices and queue one guarded PoE 2 reload. You can also use **Reload Filter** in-game.
 
 To install on another PC, extract **builds/Evi Market Adaptive Windows.zip** and run **Install.cmd**. The package includes the Windows runtime and generates the standalone filter from scratch.
 
@@ -37,7 +37,7 @@ To install on another PC, extract **builds/Evi Market Adaptive Windows.zip** and
 - **Market** controls the minimum resale value, liquidity, unique value and listing evidence. Set the global alert volume under **Appearance**.
 - **Appearance** controls label size, alert volume, beams, minimap icons and native rarity borders. Quest labels remain green.
 - **Filters & backups** stages presets and imports from shared JSON. Preview shows the filter text and can explain the first rule that matches a copied item. The preview relies on the stats included in the clipboard text. Export writes a local preset or a standalone filter.
-- **Item tooltips** manages the visible companion tooltip, crafting guidance and tracked craft results. Use **Price check** for explicit market lookups.
+- **Item tooltips** manages the visible companion tooltip, crafting guidance and tracked craft results. Use **Compare copied item** in the Market items context menu for explicit market lookups.
 
 **Save settings** applies the draft and rebuilds changed filter rules. **Cancel** discards the draft. Preview and export use the draft while it is open.
 
@@ -50,7 +50,7 @@ Quest rules take priority. Individual overrides come next, then slot rules or al
 Use the game selector at the top of Evi Market Adaptive. Each game has its own saved filter library, item rules, output folder and price cache. Select **Evi Market Adaptive** in the options of the matching game. Changing the workspace does not change the filter selected in either game.
 
 - **PoE 2** keeps the scheduled refresh and hideout reload workflow.
-- **PoE 1** writes to Windows **Documents → My Games → Path of Exile**. Use **Refresh prices** to download the current challenge league's exchange quotes, or set an economy league under **Settings → Market** and refresh. Market priority covers supported exchange categories such as currency, cards, fragments and scarabs. Use the game's **Reload Filter** button after saving.
+- **PoE 1** writes to Windows **Documents → My Games → Path of Exile**. Use **Refresh all prices** to download the current challenge league's exchange quotes, or set an economy league under **Settings → Market** and refresh. Market priority covers supported exchange categories such as currency, cards, fragments and scarabs. Use the game's **Reload Filter** button after saving.
 - Switch games before importing a native filter. The app catches known game-specific conditions and keeps saved copies separate. JSON presets carry a game tag. Older Evi presets import in PoE 2.
 
 ## Set a global pickup floor
@@ -91,7 +91,7 @@ Choose **Price changes** in the Market items dropdown for the previous and curre
 
 Right-click a row, or press **Shift+F10** on a selected row. **Set visibility** applies the same options as the item editor. Minimum stack and value rules prompt for a number. The menu can also edit colors and sounds, copy the name or quote.
 
-**Refresh price** checks the selected row's exchange category or supported comparable source using the shared cache and cooldown. The quote updates the desktop row. **Refresh prices** still updates the market snapshot used to build the filter.
+**Refresh price** checks the selected row's exchange category or supported comparable source using the shared cache and cooldown. The quote updates the desktop row. **Refresh all prices** still updates the market snapshot used to build the filter.
 
 ## Import a filter or style a drop
 
@@ -103,7 +103,7 @@ Right-click a row, or press **Shift+F10** on a selected row. **Set visibility** 
 
 ## Refreshing prices
 
-**Refresh prices** downloads the documented poe.ninja bulk economy overviews. Requests for the same overview reuse a local sample for up to ten minutes, and the app keeps the sample's original timestamp. The optional PoE 2 Trade comparisons have their own roughly 30-minute refresh cadence. Identical manual comparisons can reuse a short-lived response.
+**Refresh all prices** downloads the documented poe.ninja bulk economy overviews. Requests for the same overview reuse a local sample for up to ten minutes, and the app keeps the sample's original timestamp. The optional PoE 2 Trade comparisons have their own roughly 30-minute refresh cadence. Identical manual comparisons can reuse a short-lived response.
 
 Scheduled refreshes and the desktop share a cooldown for each provider. On a rate-limit response, the app waits for the reported retry time and keeps the last usable snapshot. A Trade cooldown can leave exchange updates available. Other trade tools and the game can contribute to shared provider limits.
 
@@ -119,11 +119,11 @@ The popup follows the game tooltip and accounts for rune and comparison panes. I
 
 On hover, craft advice uses only visible item state. It identifies open affix sides where the copied item provides them and gives applicable actions. Market comparisons and break-even calculations are available in the separate Craft advice window.
 
-To check a roll, copy the item before crafting with **Ctrl+Alt+C**, open **Price check → Craft advice**, choose the currency and click **Track next craft**. Use the exact modifier wording and a minimum roll for random crafts. You can also select one existing modifier to protect. Apply the craft yourself, copy that same item again, then click **Check copied result**. The app displays the target hit or miss, lost protected roll, and visible changes. Rehover the resulting item to see the report. A missing item or unchanged copy cannot prove a craft happened.
+To check a roll, copy the item before crafting with **Ctrl+Alt+C**, choose **Compare copied item → Craft advice** from a Market items row, choose the currency and click **Track next craft**. Use the exact modifier wording and a minimum roll for random crafts. You can also select one existing modifier to protect. Apply the craft yourself, copy that same item again, then click **Check copied result**. The app displays the target hit or miss, lost protected roll, and visible changes. Rehover the resulting item to see the report. A missing item or unchanged copy cannot prove a craft happened.
 
 Confirmed outcomes are stored locally as changes and a fingerprint of the resulting item, without raw clipboard text. Like-for-like setups need 20 confirmed attempts before the app reports a personal observed hit rate and interval. Hits measure the requested item outcome, and only sale proceeds confirm actual profit.
 
-Hover an unidentified item to see that identification is needed. In **Price check → Craft advice**, copy inventory gear with **Ctrl+Alt+C** for exact prefix and suffix counts.
+Hover an unidentified item to see that identification is needed. In **Compare copied item → Craft advice**, copy inventory gear with **Ctrl+Alt+C** for exact prefix and suffix counts.
 
 - **Compare this craft** can check selected guaranteed Essence modifiers and equipment or gem sockets against matched listings. It uses at least five distinct sellers before and after, a current median, a low target ask, and the currency's exchange cost. It checks the known rolls, item class, rarity, quality, and socket count. Rare or Magic items with unmatched visible modifiers get a hold verdict. The window compares the selected craft on request.
 - **Step budget** defaults to 5 Chaos. **Minimum gain** defaults to 1 Chaos. Exchange rates come from the current league snapshot and must be less than one hour old for a recommendation. A market premium can still be difficult to realize at sale.
