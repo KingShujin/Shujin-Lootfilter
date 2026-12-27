@@ -1463,15 +1463,15 @@ class MarketHelper:
         ttk.Label(sources, text="Shujin and Evi Market Adaptive are synced copies of the same active filter.",
                   style="Muted.TLabel", wraplength=525).pack(anchor="w", pady=(8, 0))
 
-        backup_rows = ttk.Treeview(saved_setups, columns=("name", "saved"), show="headings",
+        backup_list = ttk.Frame(saved_setups)
+        backup_list.pack(fill="both", expand=True)
+        backup_rows = ttk.Treeview(backup_list, columns=("name", "saved"), show="headings",
                                    selectmode="browse", height=8)
         backup_rows.heading("name", text="Saved setup")
         backup_rows.heading("saved", text="Saved at")
         backup_rows.column("name", width=230)
         backup_rows.column("saved", width=145, stretch=False)
-        backup_list = ttk.Frame(saved_setups)
-        backup_list.pack(fill="both", expand=True)
-        backup_rows.pack(in_=backup_list, side="left", fill="both", expand=True)
+        backup_rows.pack(side="left", fill="both", expand=True)
         backup_scroll = ttk.Scrollbar(backup_list, orient="vertical", command=backup_rows.yview)
         backup_scroll.pack(side="right", fill="y")
         backup_rows.configure(yscrollcommand=backup_scroll.set)
@@ -1510,7 +1510,7 @@ class MarketHelper:
                 if name is not None:
                     saved = backups.save(name, current)
                     refresh_backups(saved)
-                    error.set("Setup saved. Use Export backup to copy settings to another PC.")
+                    error.set(f"Saved “{name.strip()}” in Saved setups. Select Export selected to copy it to another PC.")
             except (OSError, ValueError, ArithmeticError) as exc:
                 error.set(str(exc))
 
