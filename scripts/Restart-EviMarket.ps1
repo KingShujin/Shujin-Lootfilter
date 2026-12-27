@@ -81,8 +81,7 @@ try {
     if ($HoverWorker) { $HoverWorker = (Resolve-Path -LiteralPath $HoverWorker).Path }
     $previous = @(Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories)
     $settings = @($previous | Where-Object { $_.CommandLine -match 'evi_market_helper\.py"?(?:\s|$)' })
-    $mode = if ($settings.CommandLine -match '--equipment-settings') { '--equipment-settings' }
-            elseif ($OpenSettings -or $settings.CommandLine -match '--settings') { '--settings' }
+    $mode = if ($OpenSettings) { '--settings' }
     Stop-EviMarketTasks @($tooltip, $reload)
     try {
         Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }

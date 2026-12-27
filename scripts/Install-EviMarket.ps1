@@ -51,8 +51,6 @@ $installedApp = Join-Path $state 'App'
 $appDirectories = @($PSScriptRoot, $installedApp)
 $entries = @('evi_market_helper.py', 'evi_price_tooltip.py', 'evi_filter_reload.py')
 $oldSettings = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories $appDirectories)
-$settingsMode = if ($oldSettings.CommandLine -match '--equipment-settings') { '--equipment-settings' }
-                elseif ($oldSettings.CommandLine -match '--settings') { '--settings' }
 
 if ($WatcherOnly) {
     $app = $PSScriptRoot
@@ -157,5 +155,5 @@ if (-not $WatcherOnly) {
 }
 Write-Host 'Shujin Lootfilter is ready. Select Evi Market Adaptive under Options > Game in Path of Exile 2.'
 if (-not $NoLaunch -and (-not $WatcherOnly -or $oldSettings.Count)) {
-    Start-EviMarketSettings -Python $python -App $app -Mode $settingsMode
+    Start-EviMarketSettings -Python $python -App $app
 }
