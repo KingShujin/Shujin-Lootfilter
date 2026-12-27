@@ -6,6 +6,8 @@ The scheduled filter uses the active league price snapshot. Hover and copy toolt
 
 Select **Evi Market Adaptive** in PoE 2 under **Options → Game**. The app applies the published rules using your league's prices and keeps the last good copy if the preset is unavailable. Other installed filters remain selectable.
 
+The app's **Active filter source** dropdown lists local filter files and online filters PoE has already downloaded. Online entries are labeled **Online**. Select a filter and save to use its rules as the source.
+
 The filter and market table use the market rarity scale. The name and minimap alert show market rank. Gear ground labels use a bright border and dark tinted background for native PoE rarity. Normal is white, Magic is blue, Rare is yellow, and Unique is copper. Currency keeps its market border.
 
 | Market rarity | Currency, whole stack | Loot resale and Gear resale or craft gain |

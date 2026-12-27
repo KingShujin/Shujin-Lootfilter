@@ -114,6 +114,56 @@ def check_required_sounds(body, directory):
         raise ValueError(f"Required custom alert files are missing from the selected game’s filter folder. {examples}")
 
 
+def installed_filter_sources(directories, game, reserved=()):
+    """List loose filters and the game's downloaded online filter cache."""
+    reserved = {name.casefold() for name in reserved}
+    realms = {"poe2"} if game == "PoE 2" else {"pc", "poe1"}
+    results = {}
+    paths = set()
+    names = set()
+
+    def add(label, path):
+        if path in paths or label.casefold() in reserved:
+            return
+        base = label[:140]
+        label = base
+        number = 2
+        while label.casefold() in names:
+            label = f"{base} ({number})"
+            number += 1
+        paths.add(path)
+        names.add(label.casefold())
+        results[label] = path
+
+    for directory in dict.fromkeys(directories):
+        try:
+            files = sorted(directory.iterdir(), key=lambda path: path.name.casefold())
+        except OSError:
+            continue
+        for file in files:
+            if file.suffix.casefold() == ".filter" and file.is_file():
+                add(file.name, file)
+        try:
+            online = sorted((directory / "OnlineFilters").iterdir(), key=lambda path: path.name.casefold())
+        except OSError:
+            continue
+        for file in online:
+            if not file.is_file():
+                continue
+            try:
+                with file.open("rb") as stream:
+                    header = stream.read(4096).decode("utf-8-sig", errors="replace").splitlines()[:8]
+            except OSError:
+                continue
+            if not header or header[0].strip().casefold() != "#online item filter":
+                continue
+            metadata = dict(line[1:].split(":", 1) for line in header[1:] if line.startswith("#") and ":" in line)
+            label = metadata.get("name", "").strip()
+            if metadata.get("realm", "").strip().casefold() in realms and label and label.isprintable():
+                add(f"{label} · Online", file)
+    return results
+
+
 def import_native(path):
     """Snapshot a local .filter and flatten relative includes in their original order."""
     path = path.resolve(strict=True)

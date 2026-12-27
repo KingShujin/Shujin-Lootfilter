@@ -16,7 +16,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from xml.etree import ElementTree
 
 from evi_native_filter import (IMPORT_MODES,
-                               check_game, check_required_sounds, import_native, native_library)
+                               check_game, check_required_sounds, import_native, installed_filter_sources, native_library)
 import evi_poe1_filter as poe1
 import evi_shared_filter as shared_preset
 from evi_market_http import paused_until
@@ -64,13 +64,17 @@ MUTED = "#aab9b4"
 ACCENT = "#8fe0bf"
 
 
+def default_filter_directory(game):
+    documents = ct.create_unicode_buffer(260)
+    result = ct.windll.shell32.SHGetFolderPathW(None, 5, None, 0, documents)
+    if result:
+        raise OSError("Windows could not locate the Documents folder.")
+    return Path(documents.value) / "My Games" / ("Path of Exile" if game == poe1.PROFILE else "Path of Exile 2")
+
+
 def game_filter_directory(game="PoE 2"):
     if game == poe1.PROFILE:
-        documents = ct.create_unicode_buffer(260)
-        result = ct.windll.shell32.SHGetFolderPathW(None, 5, None, 0, documents)
-        if result:
-            raise OSError("Windows could not locate the Documents folder.")
-        directory = Path(documents.value) / "My Games" / "Path of Exile"
+        directory = default_filter_directory(game)
         directory.mkdir(parents=True, exist_ok=True)
         return directory
 
@@ -1447,13 +1451,16 @@ class MarketHelper:
                   "drops ahead of the imported filter.", style="Muted.TLabel", wraplength=580).grid(
                       row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
-        try:
-            filter_folder = game_filter_directory(self.game)
-            reserved = {name.casefold() for name in MANAGED_FILTER_NAMES}
-            installed_filters = {file.name: file for file in filter_folder.glob("*.filter")
-                                 if file.is_file() and file.name.casefold() not in reserved}
-        except (OSError, ValueError, subprocess.SubprocessError, ElementTree.ParseError):
-            filter_folder, installed_filters = Path.home(), {}
+        directories = []
+        for find_directory in (game_filter_directory, default_filter_directory):
+            try:
+                directory = find_directory(self.game)
+                if directory not in directories:
+                    directories.append(directory)
+            except (OSError, ValueError, subprocess.SubprocessError, ElementTree.ParseError):
+                continue
+        filter_folder = directories[0] if directories else Path.home()
+        installed_filters = installed_filter_sources(directories, self.game, MANAGED_FILTER_NAMES)
 
         def update_library(*_):
             choices = set(draft_library) | set(installed_filters)
@@ -1463,14 +1470,21 @@ class MarketHelper:
             remove_button.configure(state="normal" if enabled else "disabled")
             source_button.configure(state="normal" if enabled else "disabled")
 
-        def stage_filter(path):
+        def refresh_installed_filters():
+            installed_filters.clear()
+            installed_filters.update(installed_filter_sources(directories, self.game, MANAGED_FILTER_NAMES))
+            update_library()
+
+        chooser.configure(postcommand=refresh_installed_filters)
+
+        def stage_filter(path, library_name=None):
             try:
-                if path.suffix.casefold() != ".filter":
+                if library_name is None and path.suffix.casefold() != ".filter":
                     raise ValueError(f"Choose a {self.game} .filter file.")
                 if path.name.casefold() in {name.casefold() for name in MANAGED_FILTER_NAMES}:
                     raise ValueError("This is a managed output. Export a copy under another name to import it.")
                 source = check_game(import_native(path), self.game)
-                library_name = path.name
+                library_name = library_name or path.name
                 previous = draft_library.get(library_name)
                 if previous is not None and previous != source and not messagebox.askyesno(
                         "Replace library copy", f"Replace the saved copy of {library_name}?", parent=dialog):
@@ -1495,7 +1509,7 @@ class MarketHelper:
         def choose_installed(_event):
             name = active_filter.get()
             if name in installed_filters and name not in draft_library:
-                stage_filter(installed_filters[name])
+                stage_filter(installed_filters[name], name)
 
         chooser.bind("<<ComboboxSelected>>", choose_installed)
 

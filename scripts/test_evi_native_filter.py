@@ -9,7 +9,7 @@ from unittest.mock import patch
 import evi_poe1_filter as poe1
 import refresh_market_filter as updater
 from evi_item_pricing import parse_item
-from evi_native_filter import check_game, import_native
+from evi_native_filter import check_game, import_native, installed_filter_sources
 from market_currency_settings import equipment_bases, normalize_filter_rules
 
 
@@ -21,6 +21,23 @@ class NativeFilterTests(TestCase):
     def trace(self, body, raw=None, area=None):
         raw = raw or self.raw
         return updater.trace_filter(body, parse_item(raw), "Gold Ring", raw, area)
+
+    def test_source_list_includes_downloaded_online_filters_for_the_current_game(self):
+        with TemporaryDirectory() as location:
+            root = Path(location)
+            online = root / "OnlineFilters"
+            online.mkdir()
+            local = root / "Mapping.filter"
+            local.write_text("Show\n", encoding="utf-8")
+            (root / "Evi Market Adaptive.filter").write_text("Show\n", encoding="utf-8")
+            followed = online / "AB12"
+            followed.write_text("#Online Item Filter\n#name:Mapping\n#version:1\n#realm:poe2\nShow\n", encoding="utf-8-sig")
+            (online / "CD34").write_text("#Online Item Filter\n#name:Other realm\n#realm:pc\nHide\n", encoding="utf-8")
+            (online / "notes").write_text("#name:Unrelated file\nShow\n", encoding="utf-8")
+            sources = installed_filter_sources([root, root], "PoE 2", ("Evi Market Adaptive.filter",))
+            self.assertEqual(sources, {"Mapping.filter": local, "Mapping · Online": followed})
+            self.assertIn("Show", import_native(sources["Mapping · Online"]))
+            self.assertIn("Other realm · Online", installed_filter_sources([root], "PoE 1"))
 
     def test_automatic_style_preserves_native_hide_and_area_gate(self):
         original = ('Hide\n    AreaLevel >= 80\n    BaseType "Gold"\n\n'
