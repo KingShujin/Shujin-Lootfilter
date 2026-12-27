@@ -11,8 +11,8 @@ from evi_market_http import MarketRateLimited, bulk_samples, received_at, reques
 from evi_native_filter import check_required_sounds
 from market_currency_settings import (STATE_DIR, POE1_SLOTS, atomic_write, filter_publish_lock,
                                       profile_for, read_settings, revision, utc_now)
-from refresh_market_filter import (FILTER_NAME, block, fetch_overview, market_rules, read_prior,
-                                   publish_filter, render_filter, tier_style, identities)
+from refresh_market_filter import (block, fetch_overview, market_rules, read_prior,
+                                   publish_managed_filters, render_filter, tier_style, identities)
 from evi_loot_policy import CURRENCY, priced_pickup_rules
 
 
@@ -133,7 +133,7 @@ def publish(directory, *, refresh=False):
         data = snapshot if snapshot is not None else previous
         body, priced = cached_filter(data, profile, utc_now())
         check_required_sounds(body, directory)
-        publish_filter(Path(directory) / FILTER_NAME, body)
+        publish_managed_filters(Path(directory), body)
         if snapshot is not None:
             atomic_write(PRICES, json.dumps({**snapshot, "settings_revision": revision(profile)}, ensure_ascii=False))
         return priced

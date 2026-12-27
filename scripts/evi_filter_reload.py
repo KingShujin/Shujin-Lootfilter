@@ -13,13 +13,12 @@ import re
 import time
 from uuid import uuid4
 
-from market_currency_settings import STATE_DIR, atomic_write
+from market_currency_settings import FILTER_NAME, MANAGED_FILTER_NAMES, STATE_DIR, atomic_write
 
 PREFERENCES = STATE_DIR / "reload-settings.json"
 REQUEST = STATE_DIR / "reload-request.json"
 STATUS = STATE_DIR / "reload-status.json"
 TASK_NAME = "Evi Market Adaptive - Reload in Hideout"
-FILTER_NAME = "Evi Market Adaptive.filter"
 CLIENT_LINE = re.compile(r"^\S+ \S+ (\d+) \S+ \[(?:DEBUG|INFO|WARN|ERROR) Client (\d+)\] (.*)$")
 AREA = re.compile(r'^Generating level \d+ area "([^"]+)"')
 LOGIN_OR_TRAVEL = ("Connecting to instance server", "Got Instance Details from login server",
@@ -238,16 +237,25 @@ def request_filter_reload(path):
 
 def matching_reload_request(path, signature, last_request, request):
     request_id = request.get("id")
-    return (signature is not None and isinstance(request_id, str) and request_id != last_request
-            and request.get("signature") == signature and request.get("filter") == str(path))
+    target = request.get("filter")
+    if not isinstance(target, str) or not isinstance(request_id, str) or request_id == last_request:
+        return False
+    published = Path(target)
+    names = {name.casefold() for name in MANAGED_FILTER_NAMES}
+    return (signature is not None and request.get("signature") == signature
+            and published.parent == path.parent and published.name.casefold() in names
+            and path.name.casefold() in names)
 
 
-def filter_selected(directory):
+def selected_managed_filter(directory):
     config = directory / "poe2_production_Config.ini"
-    expected = FILTER_NAME.encode().lower()
-    return any(line.partition(b"=")[0].strip().lower() == b"item_filter"
-               and line.partition(b"=")[2].strip().lower() == expected
-               for line in config.read_bytes().splitlines())
+    names = {name.casefold(): name for name in MANAGED_FILTER_NAMES}
+    for line in config.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        key, _, value = line.partition("=")
+        if key.strip().casefold() == "item_filter":
+            name = names.get(value.strip().casefold())
+            return directory / name if name else None
+    return None
 
 
 def read_json(path):
@@ -265,7 +273,6 @@ def watch(directory, client_log):
     system = Windows()
     watch_started = system.kernel.GetTickCount()
     tail = LogTail(client_log)
-    filter_file = directory / FILTER_NAME
     signature, stat_key = None, None
     previous = read_json(STATUS)
     last_sent = previous.get("signature")
@@ -288,8 +295,10 @@ def watch(directory, client_log):
             arrival = tail.read()
             prefs = read_json(PREFERENCES)
             automatic = prefs.get("enabled") is True
+            selected = selected_managed_filter(directory)
+            filter_file = selected or directory / FILTER_NAME
             stamp = filter_file.stat()
-            new_key = (stamp.st_mtime_ns, stamp.st_size)
+            new_key = (filter_file, stamp.st_mtime_ns, stamp.st_size)
             if new_key != stat_key:
                 signature, stat_key = filter_signature(filter_file), new_key
             try:
@@ -312,8 +321,8 @@ def watch(directory, client_log):
             if not enabled:
                 status("Filter already loaded. Automatic reload is off." if signature == last_sent and last_request
                        else "Automatic reload is off.")
-            elif not filter_selected(directory):
-                status("Select Evi Market Adaptive in PoE 2 to enable automatic reload.")
+            elif selected is None:
+                status("Select Shujin or Evi Market Adaptive in PoE 2 to enable automatic reload.")
             else:
                 if signature == last_sent:
                     status("Reload command sent. Waiting for the next filter change.")
@@ -332,7 +341,8 @@ def watch(directory, client_log):
                                 now = system.kernel.GetTickCount()
                                 return (newest.safe(pid, now, watch_started, system.chat_tick)
                                         and not system.modifiers_down()
-                                        and system.foreground() == foreground)
+                                        and system.foreground() == foreground
+                                        and selected_managed_filter(directory) == filter_file)
 
                             if still_safe():
                                 attempted = (pid, arrival.completed, signature)
@@ -354,8 +364,9 @@ def apply_confirmed(directory, client_log):
     expected = system.foreground()
     _, pid = expected
     executable = system.image(pid) if pid else None
+    selected = selected_managed_filter(directory)
     if (not executable or executable.name.casefold() not in CLIENTS
-            or executable.parent != client_log.parent.parent or not filter_selected(directory)):
+            or executable.parent != client_log.parent.parent or selected is None):
         return False
     tail = LogTail(client_log)
     system.configure_chat_guard(True)
@@ -366,9 +377,10 @@ def apply_confirmed(directory, client_log):
             area = tail.read()
             now = system.kernel.GetTickCount()
             return (area.safe(pid, now, area.completed, system.chat_tick)
-                    and system.foreground() == expected and not system.modifiers_down())
+                    and system.foreground() == expected and not system.modifiers_down()
+                    and selected_managed_filter(directory) == selected)
 
-        signature = filter_signature(directory / FILTER_NAME)
+        signature = filter_signature(selected)
         if not system.reload(expected, ready):
             return False
         atomic_write(STATUS, json.dumps({

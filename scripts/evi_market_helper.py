@@ -15,7 +15,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from xml.etree import ElementTree
 
 from evi_native_filter import (IMPORT_MODES,
-                               LIBRARY_LIMIT, check_game, check_required_sounds, import_native, native_library)
+                               check_game, check_required_sounds, import_native, native_library)
 import evi_poe1_filter as poe1
 from evi_market_http import paused_until
 from evi_row_quotes import lookup_for, refresh_row_quote
@@ -24,6 +24,7 @@ from evi_drop_families import basic_currency_names, classify, drop_visibility, f
 from evi_drop_panel import DropPanel
 from evi_equipment_panel import EquipmentPanel
 from evi_item_appearance import ItemAppearance, color_hex
+from evi_filter_backups import FilterBackups, read_filter_backup, write_filter_backup
 from evi_filter_reload import PREFERENCES, STATUS, read_json
 from evi_price_tooltip import Inspector, preferences as tooltip_preferences, save_preferences as save_tooltip_preferences
 from evi_base_opportunities import BASES, opportunity
@@ -36,7 +37,7 @@ from refresh_market_filter import (DEFAULT_LEAGUE, MAX_QUOTE_AGE, cached_filter,
                                    unique_market_rank, valued_stack_ranks)
 from market_currency_settings import (
     APPEARANCE_DEFAULTS, EQUIPMENT_RARITIES, EQUIPMENT_SLOTS, POE1_SLOTS, ITEM_VISIBILITY_MODES, MARKET_RULE_FIELDS,
-    REFRESH_STATUS_PATH, SETTINGS_PATH, SNAPSHOT_PATH,
+    REFRESH_STATUS_PATH, SETTINGS_PATH, SNAPSHOT_PATH, MANAGED_FILTER_NAMES,
     appearance, atomic_write, bounded_integer, item_filter_identity, item_visibility,
     minimum_market_rank, normalize_filter_rules, profile_for, read_settings, utc_now,
 )
@@ -1018,7 +1019,13 @@ class MarketHelper:
         drop_panel.add_detail(equipment_tab, "Equipment")
         tabs.add(market, text="Market")
         tabs.add(alerts, text="Appearance")
-        tabs.add(presets, text="Filters & presets")
+        tabs.add(presets, text="Filters & backups")
+        filter_tabs = ttk.Notebook(presets)
+        filter_tabs.pack(fill="both", expand=True)
+        sources = ttk.Frame(filter_tabs, padding=10)
+        saved_setups = ttk.Frame(filter_tabs, padding=10)
+        filter_tabs.add(sources, text="Filter sources")
+        filter_tabs.add(saved_setups, text="Saved setups")
         if self.game == "PoE 2":
             tabs.add(tooltips, text="Item tooltips")
         saved_tooltips = tooltip_preferences()
@@ -1142,7 +1149,7 @@ class MarketHelper:
             tabs.select(drop_panel)
             drop_panel.tabs.select(equipment_tab)
         draft_library, current_filter, current_mode = native_library(rules)
-        active_filter = tk.StringVar(value=current_filter or "Evi Market Adaptive")
+        active_filter = tk.StringVar(value=current_filter or "Shujin")
         filter_mode = tk.StringVar(value=current_mode)
 
         def draft_rules():
@@ -1154,7 +1161,7 @@ class MarketHelper:
             }
             result["drop_visibility"] = drop_panel.rules()
             result["native_filters"] = draft_library
-            result["native_active"] = "" if active_filter.get() == "Evi Market Adaptive" else active_filter.get()
+            result["native_active"] = "" if active_filter.get() == "Shujin" else active_filter.get()
             result["native_mode"] = filter_mode.get()
             result.update(equipment_tab.rules())
             try:
@@ -1191,38 +1198,33 @@ class MarketHelper:
             draft_items.update(item_visibility(normalized))
             draft_library.clear()
             draft_library.update(library)
-            active_filter.set(selected or "Evi Market Adaptive")
+            active_filter.set(selected or "Shujin")
             filter_mode.set(mode)
             update_library()
 
-        def import_preset():
-            path = filedialog.askopenfilename(parent=dialog, filetypes=(("Evi settings", "*.json"),))
-            if not path:
-                return
+        backups = FilterBackups(self.game, self.profile_key)
+
+        def stage_backup(path):
             try:
-                with open(path, "rb") as source:
-                    payload = source.read(2 * LIBRARY_LIMIT + 1)
-                if len(payload) > 2 * LIBRARY_LIMIT:
-                    raise ValueError("Settings file exceeds 16 MB.")
-                preset = json.loads(payload)
-                if not isinstance(preset, dict) or preset.get("format") != "evi-market-rules-1":
-                    raise ValueError("Choose a settings file exported by Evi Market Adaptive.")
-                if preset.get("game", "PoE 2") != self.game:
-                    raise ValueError("Switch to the game that this settings preset was created for.")
-                load_draft(preset.get("rules"))
-                error.set("Preset staged. Save settings to apply it.")
+                preset = read_filter_backup(path, self.game)
+                load_draft(preset["rules"])
+                error.set("Backup loaded. Select Save settings to apply it.")
             except (OSError, ValueError, ArithmeticError) as exc:
                 error.set(str(exc))
 
-        def export_preset():
+        def import_preset():
+            path = filedialog.askopenfilename(parent=dialog, filetypes=(("Filter backups", "*.json"),))
+            if path:
+                stage_backup(path)
+
+        def export_preset(setup=None):
             try:
-                output = json.dumps({"format": "evi-market-rules-1", "game": self.game, "rules": draft_rules()},
-                                    ensure_ascii=False, indent=2)
+                current = read_filter_backup(setup.path, self.game)["rules"] if setup else draft_rules()
                 path = filedialog.asksaveasfilename(parent=dialog, defaultextension=".json",
-                                                    filetypes=(("Evi settings", "*.json"),))
+                                                    filetypes=(("Filter backups", "*.json"),))
                 if path:
-                    atomic_write(Path(path), output + "\n")
-                    error.set("Preset exported.")
+                    write_filter_backup(Path(path), self.game, current, name=setup.name if setup else "")
+                    error.set("Filter backup exported.")
             except (OSError, ValueError, ArithmeticError) as exc:
                 error.set(str(exc))
 
@@ -1266,7 +1268,11 @@ class MarketHelper:
                                                     filetypes=((f"{self.game} item filter", "*.filter"),))
                 if path:
                     try:
-                        check_required_sounds(output, Path(path).parent)
+                        destination = Path(path)
+                        if (destination.name.casefold() in {name.casefold() for name in MANAGED_FILTER_NAMES}
+                                and destination.parent.resolve() == game_filter_directory(self.game).resolve()):
+                            raise ValueError("Choose a different file name for this export. Shujin manages that file.")
+                        check_required_sounds(output, destination.parent)
                         atomic_write(Path(path), output)
                         error.set("Filter file exported.")
                     except (OSError, ValueError) as exc:
@@ -1320,7 +1326,7 @@ class MarketHelper:
             preview.bind("<Escape>", lambda _event: close_preview())
             ttk.Button(actions, text="Close", command=close_preview).pack(side="right", padx=8)
 
-        library_panel = ttk.LabelFrame(presets, text="Active filter", padding=10)
+        library_panel = ttk.LabelFrame(sources, text="Active filter source", padding=10)
         library_panel.pack(fill="x", pady=(0, 12))
         library_panel.columnconfigure(0, weight=1)
         chooser = ttk.Combobox(library_panel, textvariable=active_filter, state="readonly", width=37)
@@ -1332,7 +1338,7 @@ class MarketHelper:
                       row=2, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
         def update_library(*_):
-            chooser.configure(values=("Evi Market Adaptive", *sorted(draft_library, key=str.casefold)))
+            chooser.configure(values=("Shujin", *sorted(draft_library, key=str.casefold)))
             enabled = active_filter.get() in draft_library
             mode_input.configure(state="readonly" if enabled else "disabled")
             remove_button.configure(state="normal" if enabled else "disabled")
@@ -1351,6 +1357,8 @@ class MarketHelper:
                 path = Path(selected)
                 if path.suffix.casefold() != ".filter":
                     raise ValueError(f"Choose a {self.game} .filter file.")
+                if path.name.casefold() in {name.casefold() for name in MANAGED_FILTER_NAMES}:
+                    raise ValueError("This is a managed output. Export a copy under another name to import it.")
                 source = check_game(import_native(path), self.game)
                 library_name = path.name
                 previous = draft_library.get(library_name)
@@ -1369,7 +1377,7 @@ class MarketHelper:
         def remove_filter():
             if active_filter.get() in draft_library:
                 del draft_library[active_filter.get()]
-                active_filter.set("Evi Market Adaptive")
+                active_filter.set("Shujin")
                 error.set("Removal staged. The original file stays on disk.")
 
         def edit_source():
@@ -1451,18 +1459,95 @@ class MarketHelper:
         remove_button.grid(row=3, column=1, sticky="e")
         active_filter.trace_add("write", update_library)
         update_library()
-        preset_buttons = ttk.LabelFrame(presets, text="Presets and export", padding=10)
-        preset_buttons.pack(fill="x")
-        for row, buttons in enumerate((
-            (("Import settings…", import_preset), ("Export settings…", export_preset)),
-            (("Preview or export filter…", preview_filter),),
-        )):
-            for column, (label, action) in enumerate(buttons):
-                ttk.Button(preset_buttons, text=label, command=action).grid(
-                    row=row, column=column, sticky="w", padx=(0, 8), pady=3)
-        ttk.Label(presets, text="Imports and presets take effect when you save settings. "
-                  "Preview and export use the draft.", style="Muted.TLabel", wraplength=540, justify="left").pack(
-                      anchor="w", pady=(8, 0))
+        ttk.Button(sources, text="Preview or export filter…", command=preview_filter).pack(anchor="w")
+        ttk.Label(sources, text="Shujin and Evi Market Adaptive are synced copies of the same active filter.",
+                  style="Muted.TLabel", wraplength=525).pack(anchor="w", pady=(8, 0))
+
+        backup_rows = ttk.Treeview(saved_setups, columns=("name", "saved"), show="headings",
+                                   selectmode="browse", height=8)
+        backup_rows.heading("name", text="Saved setup")
+        backup_rows.heading("saved", text="Saved at")
+        backup_rows.column("name", width=230)
+        backup_rows.column("saved", width=145, stretch=False)
+        backup_list = ttk.Frame(saved_setups)
+        backup_list.pack(fill="both", expand=True)
+        backup_rows.pack(in_=backup_list, side="left", fill="both", expand=True)
+        backup_scroll = ttk.Scrollbar(backup_list, orient="vertical", command=backup_rows.yview)
+        backup_scroll.pack(side="right", fill="y")
+        backup_rows.configure(yscrollcommand=backup_scroll.set)
+        entries = {}
+
+        def selection():
+            choices = backup_rows.selection()
+            return entries.get(choices[0]) if choices else None
+
+        def update_backup_actions(_event=None):
+            entry = selection()
+            restore_button.configure(state="normal" if entry else "disabled")
+            export_selected_button.configure(state="normal" if entry else "disabled")
+            delete_button.configure(state="normal" if entry and not entry.previous else "disabled")
+
+        def refresh_backups(selected=None):
+            backup_rows.delete(*backup_rows.get_children())
+            entries.clear()
+            for index, entry in enumerate(backups.list()):
+                key = str(index)
+                entries[key] = entry
+                try:
+                    stamp = datetime.fromisoformat(entry.saved_at).astimezone().strftime("%Y-%m-%d %H:%M")
+                except ValueError:
+                    stamp = "Unknown"
+                backup_rows.insert("", "end", iid=key, values=(entry.name, stamp))
+                if entry.path == selected:
+                    backup_rows.selection_set(key)
+                    backup_rows.see(key)
+            update_backup_actions()
+
+        def save_setup():
+            try:
+                current = draft_rules()
+                name = simpledialog.askstring("Save filter setup", "Name this setup", parent=dialog)
+                if name is not None:
+                    saved = backups.save(name, current)
+                    refresh_backups(saved)
+                    error.set("Setup saved. Use Export backup to copy settings to another PC.")
+            except (OSError, ValueError, ArithmeticError) as exc:
+                error.set(str(exc))
+
+        def restore_setup(_event=None):
+            if entry := selection():
+                stage_backup(entry.path)
+
+        def delete_setup():
+            entry = selection()
+            if entry and not entry.previous and messagebox.askyesno(
+                    "Delete saved setup", f"Delete the saved setup “{entry.name}”?", parent=dialog):
+                try:
+                    backups.remove(entry)
+                    refresh_backups()
+                    error.set("Saved setup deleted.")
+                except (OSError, ValueError) as exc:
+                    error.set(str(exc))
+
+        backup_actions = ttk.Frame(saved_setups)
+        backup_actions.pack(fill="x", pady=(8, 4))
+        ttk.Button(backup_actions, text="Save current setup…", command=save_setup).pack(side="left")
+        restore_button = ttk.Button(backup_actions, text="Restore selected", command=restore_setup)
+        restore_button.pack(side="left", padx=(6, 0))
+        delete_button = ttk.Button(backup_actions, text="Delete selected", command=delete_setup)
+        delete_button.pack(side="right")
+        backup_files = ttk.Frame(saved_setups)
+        backup_files.pack(fill="x", pady=(4, 0))
+        ttk.Button(backup_files, text="Import backup…", command=import_preset).pack(side="left")
+        ttk.Button(backup_files, text="Export current backup…", command=export_preset).pack(side="left", padx=(6, 0))
+        export_selected_button = ttk.Button(backup_files, text="Export selected…", command=lambda: export_preset(selection()))
+        export_selected_button.pack(side="left", padx=(6, 0))
+        ttk.Label(saved_setups, text="Your last saved rules are backed up before each change. "
+                  "Restore loads a draft until you choose Save settings.", style="Muted.TLabel",
+                  wraplength=510).pack(anchor="w", pady=(8, 0))
+        backup_rows.bind("<<TreeviewSelect>>", update_backup_actions)
+        backup_rows.bind("<Return>", restore_setup)
+        refresh_backups()
 
         def commit():
             try:
@@ -1507,7 +1592,7 @@ class MarketHelper:
         stamp = self.snapshot["updated"]
         updated = datetime.fromisoformat(stamp).astimezone() if stamp else None
         detail = state or (f"Prices updated {updated:%H:%M} local time" if updated else "Waiting for prices")
-        active = self.rules.get("native_active") or "Evi Market Adaptive"
+        active = self.rules.get("native_active") or "Shujin"
         league = self.snapshot["league"] or self.game
         if self.game == poe1.PROFILE and self.snapshot.get("league_request", "") != self.rules.get("poe1_league", ""):
             league = self.rules.get("poe1_league") or "Current PoE 1 league"
@@ -1522,6 +1607,9 @@ class MarketHelper:
     def persist_rules(self, rules):
         desired = {**self.profile, "rules": rules}
         settings = read_settings()
+        previous = profile_for(settings, self.profile_key, self.snapshot)["rules"]
+        if previous != rules:
+            FilterBackups(self.game, self.profile_key).save_previous(previous)
         settings["profiles"][self.profile_key] = desired
         atomic_write(SETTINGS_PATH, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
         self.profile = desired
@@ -1580,7 +1668,7 @@ class MarketHelper:
 
     def update_reload_status(self):
         if self.game == poe1.PROFILE:
-            self.reload_status.set("Select Evi Market Adaptive in PoE 1 and reload locally after changes.")
+            self.reload_status.set("Select Shujin or Evi Market Adaptive in PoE 1 and reload after changes.")
         elif self.auto_reload.get():
             self.reload_status.set(read_json(STATUS).get("message", "Waiting for the reload helper."))
         else:

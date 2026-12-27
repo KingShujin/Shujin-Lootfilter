@@ -31,7 +31,7 @@ from evi_loot_policy import (CURRENCY, LOOT, GEAR, NATIVE_GROUND_BACKGROUNDS, NA
                              MAX_FILTER_STACK, exchange_rankable, item_value_gate, tier_floors, tier_index, waystone_quote)
 
 from market_currency_settings import (
-    EQUIPMENT_RARITIES, EQUIPMENT_SLOTS, REFRESH_STATUS_PATH, SNAPSHOT_PATH,
+    EQUIPMENT_RARITIES, EQUIPMENT_SLOTS, FILTER_NAME, SHUJIN_FILTER_NAME, REFRESH_STATUS_PATH, SNAPSHOT_PATH,
     appearance, atomic_write, equipment_bases, equipment_visibility, filter_publish_lock, item_filter_identity, item_visibility, migrate_drop_rules,
     lot_for, minimum_market_rank, profile_for, rarity_visibility,
     read_settings, revision, utc_now,
@@ -44,7 +44,6 @@ CATEGORIES = (
     "LineageSupportGems", "UncutGems",
 )
 DEFAULT_LEAGUE = "Conquerors of Wraeclast"
-FILTER_NAME = "Evi Market Adaptive.filter"
 UNCUT_GEM = re.compile(r"(Uncut (?:Skill|Spirit|Support) Gem) \(Level ([0-9]+)\)")
 POLICY = "# Evi Market Adaptive | Currency, Loot and Gear v16"
 MAX_QUOTE_AGE = timedelta(hours=2)
@@ -787,6 +786,23 @@ def publish_filter(path, body):
     return True
 
 
+def publish_managed_filters(directory, body):
+    """Publish one ruleset under both supported in-game names."""
+    path = directory / FILTER_NAME
+    shujin = directory / SHUJIN_FILTER_NAME
+    try:
+        previous_alias = shujin.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        previous_alias = None
+    if previous_alias is not None and not previous_alias.startswith("# Evi Market Adaptive |"):
+        raise ValueError("Shujin.filter already belongs to another filter. Back it up under a different name first.")
+    publish_filter(path, body)
+    published = path.read_text(encoding="utf-8")
+    if previous_alias != published:
+        atomic_write(shujin, published)
+    return path
+
+
 def rebuild_saved_filter(directory, league, *, queue_reload=False):
     """Apply saved rules without network traffic or changing the price timestamp."""
     with filter_publish_lock(SNAPSHOT_PATH.with_name("filter-publish.lock")):
@@ -797,8 +813,7 @@ def rebuild_saved_filter(directory, league, *, queue_reload=False):
         profile = profile_for(read_settings(), league, snapshot)
         output, priced = cached_filter(snapshot, profile, now)
         check_required_sounds(output, directory)
-        path = directory / FILTER_NAME
-        publish_filter(path, output)
+        path = publish_managed_filters(directory, output)
         if queue_reload:
             request_filter_reload(path)
         atomic_write(REFRESH_STATUS_PATH, json.dumps({
@@ -936,7 +951,7 @@ def main():
                 raise ValueError("Refreshed prices could not produce a current filter.")
             payload = json.dumps({**fresh_snapshot, **applied_policy(latest)}, ensure_ascii=False)
             check_required_sounds(compiled, args.directory)
-            publish_filter(output, compiled)
+            publish_managed_filters(args.directory, compiled)
             atomic_write(SNAPSHOT_PATH, payload)
             atomic_write(REFRESH_STATUS_PATH, json.dumps({"mode": "ready", "updated": utc_now().isoformat(),
                                                            "league": args.league, "operation": "market"}))
@@ -969,8 +984,10 @@ def main():
                     cached_profile = profile or {"rules": ruleset}
                     compiled, priced = cached_filter({"league": args.league, **same_league}, cached_profile, now)
                     check_required_sounds(compiled, args.directory)
-                    publish_filter(output, compiled)
+                    publish_managed_filters(args.directory, compiled)
                     mode = "last good" if priced else "currency only"
+                else:
+                    publish_managed_filters(args.directory, output.read_text(encoding="utf-8"))
                 atomic_write(REFRESH_STATUS_PATH, json.dumps({"mode": mode, "updated": now.isoformat(),
                                                                "league": args.league, "operation": "market",
                                                                "reason": str(error)}))

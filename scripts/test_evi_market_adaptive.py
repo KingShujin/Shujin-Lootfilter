@@ -10,7 +10,8 @@ from unittest.mock import Mock, patch
 
 import refresh_market_filter as updater
 from evi_craft_targets import TARGETS, refresh_targets
-from evi_filter_reload import Arrival
+from evi_filter_reload import Arrival, matching_reload_request, selected_managed_filter
+from evi_filter_backups import FilterBackups, read_filter_backup, write_filter_backup
 from evi_item_pricing import Item, Quote, parse_item, quote_item
 from evi_loot_policy import CURRENCY, LOOT, GEAR, item_category, tier_index
 from market_currency_settings import DEFAULT_RULES, profile_for
@@ -299,6 +300,47 @@ class FilterTests(TestCase):
         self.assertIn("HasVaalUniqueMod False", result)
         for name in ("Cheap", "Mixed", "Incomplete"):
             self.assertNotIn(name, result)
+
+
+class FilterManagementTests(TestCase):
+    def test_synced_name_is_identical_and_not_an_unsafe_overwrite(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            body = render_filter(LEAGUE, NOW)
+            legacy = updater.publish_managed_filters(directory, body)
+            shujin = directory / updater.SHUJIN_FILTER_NAME
+            self.assertEqual(shujin.read_bytes(), legacy.read_bytes())
+            newer = render_filter(LEAGUE, NOW + timedelta(minutes=5))
+            updater.publish_managed_filters(directory, newer)
+            self.assertEqual(shujin.read_bytes(), body.encode())
+            (directory / "poe2_production_Config.ini").write_text("item_filter=Shujin.filter\n", encoding="utf-8")
+            self.assertEqual(selected_managed_filter(directory), shujin)
+            self.assertTrue(matching_reload_request(shujin, "digest", None, {
+                "id": "test", "signature": "digest", "filter": str(legacy),
+            }))
+            shujin.write_text("Show\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "belongs to another filter"):
+                updater.publish_managed_filters(directory, newer + "# Changed\n")
+            self.assertEqual(shujin.read_text(encoding="utf-8"), "Show\n")
+            self.assertEqual(legacy.read_bytes(), body.encode())
+
+    def test_saved_setups_round_trip_and_previous_is_profile_specific(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            backups = FilterBackups("PoE 2", "Trade", root)
+            other = FilterBackups("PoE 2", "Another league", root)
+            rules = {"pickup_floor": "1c", "native_filters": {"demo.filter": "Show\n"}}
+            setup = backups.save("Mapping", rules)
+            backups.save_previous({"pickup_floor": "2c"})
+            self.assertEqual(read_filter_backup(setup, "PoE 2")["rules"], rules)
+            self.assertEqual([entry.name for entry in backups.list()], ["Previous settings", "Mapping"])
+            self.assertEqual([entry.name for entry in other.list()], ["Mapping"])
+            with self.assertRaisesRegex(ValueError, "Switch to the game"):
+                read_filter_backup(setup, "PoE 1")
+            write_filter_backup(root / "export.json", "PoE 2", rules)
+            self.assertEqual(read_filter_backup(root / "export.json", "PoE 2")["rules"], rules)
+            backups.remove(backups.list()[1])
+            self.assertEqual(len(backups.list()), 1)
 
 
 class ReloadTests(TestCase):

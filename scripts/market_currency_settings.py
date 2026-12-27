@@ -23,6 +23,9 @@ STATE_DIR = Path(os.environ["LOCALAPPDATA"]) / "EviMarketFilter"
 SETTINGS_PATH = STATE_DIR / "currency-settings.json"
 SNAPSHOT_PATH = STATE_DIR / "currency-prices.json"
 REFRESH_STATUS_PATH = STATE_DIR / "filter-refresh-status.json"
+FILTER_NAME = "Evi Market Adaptive.filter"
+SHUJIN_FILTER_NAME = "Shujin.filter"
+MANAGED_FILTER_NAMES = (FILTER_NAME, SHUJIN_FILTER_NAME)
 SOURCE_LABELS = {
     "guild": "Guild stash",
     "personal": "Personal stash",

@@ -4,7 +4,7 @@ The scheduled filter uses the active league price snapshot. Hover and copy toolt
 
 ## Strict filter
 
-Select **Evi Market Adaptive** in PoE 2 under **Options → Game**.
+Select **Shujin** or **Evi Market Adaptive** in PoE 2 under **Options → Game**.
 
 The filter and market table use the market rarity scale. The name and minimap alert show market rank. Gear ground labels use a bright border and dark tinted background for native PoE rarity. Normal is white, Magic is blue, Rare is yellow, and Unique is copper. Currency keeps its market border.
 
@@ -36,7 +36,7 @@ To install on another PC, extract **builds/Evi Market Adaptive Windows.zip** and
 - **Drops → Equipment** lists slots on the left and shows the selected slot's settings on the right. Choose **All gear defaults** for general rarity behavior. Each slot can inherit those defaults or choose which rarities appear. Under **Base types**, enter exact base names or add a base from an item copied in-game. Named bases take priority over hide rules and market minimums. Explicit slot rarity choices still apply. Clear the list to allow all bases. Your older belt-only setting appears under **Belts**.
 - **Market** controls the minimum resale value, liquidity, unique value and listing evidence. Set the global alert volume under **Appearance**.
 - **Appearance** controls label size, alert volume, beams, minimap icons and native rarity borders. Quest labels remain green.
-- **Filters & presets** stages presets and imports from shared JSON. Preview shows the filter text and can explain the first rule that matches a copied item. The preview relies on the stats included in the clipboard text. Export writes a local preset or a standalone filter.
+- **Filters & backups** stages presets and imports from shared JSON. Preview shows the filter text and can explain the first rule that matches a copied item. The preview relies on the stats included in the clipboard text. Export writes a local preset or a standalone filter.
 - **Item tooltips** manages the visible companion tooltip, crafting guidance and tracked craft results. Use **Price check** for explicit market lookups.
 
 **Save settings** applies the draft and rebuilds changed filter rules. **Cancel** discards the draft. Preview and export use the draft while it is open.
@@ -77,6 +77,12 @@ Open **Settings → Drops** for family and equipment settings. Use **Crafting & 
 
 Use the category filter in **Market items** to browse a family's known bases and manage an individual item. The app retains the last known exchange classifications when a price source is unavailable. Family settings are included when you export a settings preset.
 
+## Save and restore filters
+
+**Settings → Filters & backups → Saved setups** saves named snapshots of the current filter settings, including imported rule text. Restore loads the snapshot into the settings dialog. **Save settings** makes it active. The app keeps **Previous settings** for each game profile as a quick rollback after edits.
+
+Use **Export current backup** or **Export selected** to save a portable JSON backup. **Import backup** accepts those files and older exported Evi settings. To share a ready-to-use game file, use **Filter sources → Preview or export filter**. Keep any custom alert audio files alongside your game filters when transferring to another PC.
+
 ## Market views
 
 Choose **Price changes** in the Market items dropdown for the previous and current save points and the percentage change. Choose **Unique quotes** in PoE 2 for saved low and high asks across variants. Both views use the main search and drop-rule editor. **Priced show** means the base qualifies for an automatic price rule. **Auto** follows the other applicable rules.
@@ -89,7 +95,7 @@ Right-click a row, or press **Shift+F10** on a selected row. **Set visibility** 
 
 ## Import a filter or style a drop
 
-- Open **Settings → Filters & presets → Import .filter**. Select a filter for the current game from disk, then preview it or save. Import keeps the rule order and snapshots local includes. The source file stays intact. **Edit rule source** edits the saved copy and can search the rule text.
+- Open **Settings → Filters & backups → Filter sources → Import .filter**. Select a filter for the current game from disk, then preview it or save. Import keeps the rule order and snapshots local includes. The source file stays intact. **Edit rule source** edits the saved copy and can search the rule text.
 - **Imported rules** uses the imported filter with Evi's quest protection and personal rules. **Market + imported rules** puts Evi's priced rules ahead of imported rules. Select **Evi Market Adaptive** to return to the native Evi policy. The helper continues writing the same selectable **Evi Market Adaptive** entry in the chosen game.
 - Select an item in **Market items** and open **Colors & sounds**. Use **Label** for colors and font size, **Sound** for game alerts and custom audio, and **Map markers** for icons and beams. **Play preview** auditions an alert at the selected volume. Stop is available during playback, and closing the editor stops playback. Apply the appearance and then **Save item rule**. With visibility set to **Auto**, the style follows the selected filter's existing visibility rules. Use **None** to disable an alert, beam or icon, or leave a field blank to inherit it.
 - Use **Browse** to select a clip. The app can copy a clip from outside the game folder into **Evi Alerts** after confirmation. You can also enter a path relative to the current game's filter folder. Built-in alert samples are cached after the first preview. Windows plays WAV and MP3 directly. OGG playback depends on the available decoder. Optional item sounds can use a built-in fallback. If an imported filter requires a missing sound, the previous generated filter stays on disk and the app reports the missing file.

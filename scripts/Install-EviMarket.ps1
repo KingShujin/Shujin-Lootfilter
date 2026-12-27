@@ -153,7 +153,7 @@ Start-ScheduledTask -TaskName $tooltipName
 if (-not $WatcherOnly) {
     & (Join-Path $app 'Register-ShujinTray.ps1') -Python $python -GameDirectory $GameDirectory -League $League
 }
-Write-Host 'Shujin Lootfilter is ready. Select Evi Market Adaptive under Options > Game in Path of Exile 2.'
+Write-Host 'Shujin Lootfilter is ready. Select Shujin or Evi Market Adaptive under Options > Game in Path of Exile 2.'
 if (-not $NoLaunch -and (-not $WatcherOnly -or $oldSettings.Count)) {
     Start-EviMarketSettings -Python $python -App $app
 }
