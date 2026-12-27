@@ -40,7 +40,7 @@ When an item preview cannot be copied or the clipboard cannot be safely preserve
 
 Hover a visible loot label in a map or the world to see a price before pickup. The ground reader uses the right-hand game tooltip to confirm the label and reads gem levels and stack sizes when visible. Gear price checks on the ground use the visible base and rarity. For exact rolls and crafting advice, hover the item again in inventory.
 
-The tray offers Download update when a stable release is available. You can also choose Check for software updates in the tray. Downloads use public GitHub releases and require only an internet connection. After you approve a version, the signed update installs when the game and Shujin Lootfilter window are closed.
+Use Update in-game loot filter in the tray to rebuild your filter. Use Check for app updates to look for a stable release. When one is available, the tray shows a Windows notification and offers Download app update. After you approve a version, the signed update installs when the game and Shujin Lootfilter window are closed. Downloads use public GitHub releases.
 
 To stop the background jobs, disable the **Evi Market Adaptive** entries in Windows Task Scheduler. Logs live in %LOCALAPPDATA%\\EviMarketFilter. This package includes CPython and its license.
 """

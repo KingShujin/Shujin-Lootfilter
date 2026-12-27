@@ -10,6 +10,7 @@ using System.Windows.Forms;
 internal sealed class LootfilterTray : ApplicationContext
 {
     private const string Product = "Shujin Lootfilter";
+    private const string UpdateFilterLabel = "Update in-game loot filter";
     private const string TrayMutex = @"Local\ShujinLootfilterTray";
     private readonly NotifyIcon icon;
     private readonly Icon brandIcon;
@@ -51,7 +52,7 @@ internal sealed class LootfilterTray : ApplicationContext
         open.Font = new Font(open.Font, FontStyle.Bold);
         menu.Items.Add("Settings", null, (sender, args) => OpenSettings(true));
         menu.Items.Add(new ToolStripSeparator());
-        updateItem = (ToolStripMenuItem)menu.Items.Add("Update loot filter", null, UpdateFilter);
+        updateItem = (ToolStripMenuItem)menu.Items.Add(UpdateFilterLabel, null, UpdateFilter);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit tray", null, (sender, args) => ExitThread());
 
@@ -87,13 +88,6 @@ internal sealed class LootfilterTray : ApplicationContext
         });
     }
 
-    private void Notify(string text, ToolTipIcon kind)
-    {
-        if (releases != null)
-            releases.ResetBalloon();
-        icon.ShowBalloonTip(3500, Product, text, kind);
-    }
-
     private void OpenSettings(bool settings)
     {
         try
@@ -104,7 +98,8 @@ internal sealed class LootfilterTray : ApplicationContext
         }
         catch (Exception error)
         {
-            Notify("Could not open settings. " + error.Message, ToolTipIcon.Error);
+            MessageBox.Show("Could not open Shujin Lootfilter. " + error.Message, Product,
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -124,15 +119,15 @@ internal sealed class LootfilterTray : ApplicationContext
                         throw new InvalidOperationException("The rebuild did not finish. See refresh.log.");
                 }
             });
-            Notify("Filter saved. PoE 2 applies changes when your hideout is safe.", ToolTipIcon.Info);
         }
         catch (Exception error)
         {
-            Notify("Could not update the loot filter. " + error.Message, ToolTipIcon.Error);
+            MessageBox.Show("Could not update the loot filter. " + error.Message, Product,
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
-            updateItem.Text = "Update loot filter";
+            updateItem.Text = UpdateFilterLabel;
             updateItem.Enabled = true;
         }
     }

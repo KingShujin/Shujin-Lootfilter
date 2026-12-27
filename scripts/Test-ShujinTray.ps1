@@ -25,20 +25,29 @@ try {
         if ($labels -notcontains 'Settings' -or $labels -notcontains 'Exit tray') { throw 'Tray actions missing.' }
         $releaseMenu = $type.GetField('releases', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
         if ($releaseMenu) {
-            if ($labels -notcontains 'Check for software updates' -or ($labels -match 'GitHub|Sign in')) {
+            if ($labels -notcontains 'Check for app updates' -or ($labels -match 'GitHub|Sign in')) {
                 throw 'The public updater tray menu is incorrect.'
             }
+            if ($icon.BalloonTipTitle) { throw 'Tray startup displayed a notification.' }
+            ($icon.ContextMenuStrip.Items | Where-Object Text -EQ 'Check for app updates').PerformClick()
+            if ($icon.BalloonTipTitle) { throw 'Checking for an update displayed a notification.' }
             '{"mode":"available","version":"v9.1.2"}' | Set-Content -LiteralPath (Join-Path $state 'software-update.json') -Encoding ascii
             $poll = $releaseMenu.GetType().GetMethod('Poll', [Reflection.BindingFlags]'Instance,NonPublic')
             $poll.Invoke($releaseMenu, @())
-            if (-not ($icon.ContextMenuStrip.Items | Where-Object Text -EQ "Download update v9.1.2$([char]0x2026)")) {
+            if (-not ($icon.ContextMenuStrip.Items | Where-Object Text -EQ "Download app update v9.1.2$([char]0x2026)")) {
                 throw 'The tray did not offer the stable version.'
             }
             if (Test-Path -LiteralPath (Join-Path $state 'approved-release.txt')) {
                 throw 'The tray approved a download without the user choosing it.'
             }
+            if ($icon.BalloonTipTitle -ne 'Shujin Lootfilter v9.1.2 is ready') {
+                throw 'The new stable release did not display a notification.'
+            }
         }
-        $item = $icon.ContextMenuStrip.Items | Where-Object Text -EQ 'Update loot filter'
+        $balloonTitle = $icon.BalloonTipTitle
+        $balloonText = $icon.BalloonTipText
+        $item = $icon.ContextMenuStrip.Items | Where-Object Text -EQ 'Update in-game loot filter'
+        if (-not $item) { throw 'The separate in-game filter update action is missing.' }
         $item.PerformClick()
         if ($item.Enabled) { throw 'Update did not disable while running.' }
         for ($i = 0; $i -lt 100 -and -not $item.Enabled; $i++) {
@@ -46,6 +55,9 @@ try {
             Start-Sleep -Milliseconds 100
         }
         if (-not $item.Enabled) { throw 'The update menu item did not recover.' }
+        if ($icon.BalloonTipTitle -ne $balloonTitle -or $icon.BalloonTipText -ne $balloonText) {
+            throw 'A routine filter rebuild displayed a notification.'
+        }
         $filter = Join-Path $game 'Evi Market Adaptive.filter'
         $request = Get-Content -LiteralPath (Join-Path $state 'reload-request.json') -Raw | ConvertFrom-Json
         if (-not (Test-Path -LiteralPath $filter) -or $request.filter -ne $filter -or -not $request.id) {

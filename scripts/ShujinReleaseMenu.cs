@@ -11,6 +11,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
 {
     private const string Product = "Shujin Lootfilter";
     private const string TaskName = "Shujin Lootfilter - Stable Updates";
+    private const string CheckLabel = "Check for app updates";
     private static readonly Regex Version = new Regex(@"^v(0|[1-9]\d{0,6})(\.(0|[1-9]\d{0,6})){2}$");
     private readonly string state = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "EviMarketFilter");
     private readonly ToolStripMenuItem update;
@@ -39,7 +40,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
     internal ShujinReleaseMenu(ContextMenuStrip menu, NotifyIcon icon)
     {
         this.icon = icon;
-        update = new ToolStripMenuItem("Check for software updates", null, OnUpdate);
+        update = new ToolStripMenuItem(CheckLabel, null, OnUpdate);
         menu.Items.Insert(menu.Items.Count - 1, update);
         menu.Items.Insert(menu.Items.Count - 1, new ToolStripSeparator());
         icon.BalloonTipClicked += OnBalloonClicked;
@@ -78,9 +79,9 @@ internal sealed class ShujinReleaseMenu : IDisposable
         status.TryGetValue("version", out version);
         updateMode = mode;
         bool offer = (mode == "available" || mode == "failed") && version != null && Version.IsMatch(version);
-        update.Text = offer ? "Download update " + version + "…" :
-            mode == "queued" || mode == "downloading" ? "Software update queued" :
-            mode == "check-failed" ? "Retry software update check" : "Check for software updates";
+        update.Text = offer ? "Download app update " + version + "…" :
+            mode == "queued" || mode == "downloading" ? "App update queued" :
+            mode == "check-failed" ? "Retry app update check" : CheckLabel;
         if (mode == "queued" && DateTime.UtcNow.Subtract(lastResume).TotalSeconds >= 60)
         {
             lastResume = DateTime.UtcNow;
@@ -99,8 +100,10 @@ internal sealed class ShujinReleaseMenu : IDisposable
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         updateBalloon = true;
-        icon.ShowBalloonTip(7000, Product + " " + version + " is ready",
-            "Click to download, or choose Download update from the tray.", ToolTipIcon.Info);
+        icon.BalloonTipTitle = Product + " " + version + " is ready";
+        icon.BalloonTipText = "Click to download, or choose Download app update from the tray.";
+        icon.BalloonTipIcon = ToolTipIcon.Info;
+        icon.ShowBalloonTip(7000);
     }
 
     private void OnBalloonClicked(object sender, EventArgs args)
@@ -111,8 +114,6 @@ internal sealed class ShujinReleaseMenu : IDisposable
             OnUpdate(sender, args);
         }
     }
-
-    internal void ResetBalloon() { updateBalloon = false; }
 
     private void StartCheck(bool showErrors)
     {
@@ -150,7 +151,6 @@ internal sealed class ShujinReleaseMenu : IDisposable
         if ((mode != "available" && mode != "failed") || !status.TryGetValue("version", out version) || !Version.IsMatch(version))
         {
             StartCheck(true);
-            icon.ShowBalloonTip(3500, Product, "Checking for a stable release…", ToolTipIcon.Info);
             return;
         }
         if (MessageBox.Show("Download Shujin Lootfilter " + version + "? The update installs once PoE and the main app window are closed.",

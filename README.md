@@ -24,12 +24,13 @@ Open **[Releases](https://github.com/KingShujin/Shujin-Lootfilter/releases)** an
 | Action | What it does |
 | --- | --- |
 | **Refresh all prices** | Refreshes the supported market categories for the selected game and league, then rebuilds the filter. Recent quotes and provider cooldowns are respected. |
-| **Update loot filter** in the system tray | Rebuilds with saved prices and queues a safe PoE 2 reload in your hideout. |
+| **Update in-game loot filter** in the system tray | Rebuilds with saved prices and queues a PoE 2 reload in your hideout. |
+| **Check for app updates** in the system tray | Checks for a stable Shujin Lootfilter release. When one is available, choose **Download app update**. |
 | **Rebuild filter** in the main window | Applies saved settings and prices to the filter files. |
 | **Refresh price** on a right-clicked row | Checks the selected item or market category. |
 | **Compare copied item** on a right-clicked row | Opens the PoE 2 price checker for item text copied in-game. |
 
-The app checks PoE 2 market prices on a 30-minute schedule. Software updates follow published stable releases and use anonymous GitHub downloads in v1.0.5 and later.
+The app checks PoE 2 market prices on a 30-minute schedule. Windows notifications are reserved for new stable app releases. Updates use public GitHub downloads in v1.0.5 and later.
 
 ## Make it yours
 
@@ -45,7 +46,7 @@ The app checks PoE 2 market prices on a 30-minute schedule. Software updates fol
 | No filter in the game menu | Finish installing or use **Rebuild filter**, then look for **Shujin** under **Options → Game**. |
 | Filter rebuilt but still looks old | Select **Shujin** and enter your hideout with PoE 2 in the foreground and chat closed. PoE 1 uses the game's Reload Filter button. |
 | Prices are still unchanged | Check the latest price timestamp. The app can reuse a recent sample or show the last good prices during a cooldown. |
-| Software update check failed | Make sure GitHub is reachable, then choose **Retry software update check** in the tray. |
+| App update check failed | Make sure GitHub is reachable, then choose **Retry app update check** in the tray. |
 | The tray icon seems missing | Check the hidden-icons arrow in the Windows notification area. |
 
 If you need help, open an [issue](https://github.com/KingShujin/Shujin-Lootfilter/issues/new) with your game version, league, and the action that failed. Logs are in `%LOCALAPPDATA%\EviMarketFilter`. Remove account details before sharing anything.
