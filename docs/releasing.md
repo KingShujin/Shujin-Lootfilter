@@ -6,9 +6,11 @@ Ordinary changes go to Git without publishing a release. Prepare a release only 
 .\scripts\Build-ShujinRelease.ps1 -Version v1.0.0 -OutputDirectory .\builds\v1.0.0
 ```
 
+The full installer also bundles the official, Authenticode-signed GitHub CLI from the build PC for one-time private sign-in. The much smaller update ZIP carries app files only.
+
 Use the same signing account and key for later versions. The signing key is protected by Windows for the build user under `%LOCALAPPDATA%\ShujinLootfilterSigning`. Keep a protected backup through the build account. Changing the signing key requires reinstalling trusted bootstrap packages.
 
-Prepare a GitHub draft manually with the version tag, full Windows ZIP, and all three `evi-market-update` assets. Publish it as **Latest** only when the release is approved. Users with the older manual-only installer need to bootstrap once. The update ZIP replaces only the app, so runtime changes require a new full installer.
+Prepare a GitHub draft manually with the version tag, full Windows ZIP, and all three `shujin-update` assets. Publish it as **Latest** only when the release is approved. Users on v1.0.4 or earlier need the new full installer once. The new signed asset names keep older silent updaters out of the prompted channel. The update ZIP replaces only the app, so runtime changes require a new full installer.
 
 ## Check the package before publishing
 

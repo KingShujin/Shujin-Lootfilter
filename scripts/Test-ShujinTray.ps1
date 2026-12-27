@@ -23,6 +23,19 @@ try {
         }
         $labels = @($icon.ContextMenuStrip.Items | Where-Object Text | ForEach-Object Text)
         if ($labels -notcontains 'Settings' -or $labels -notcontains 'Exit tray') { throw 'Tray actions missing.' }
+        $releaseMenu = $type.GetField('releases', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
+        if ($releaseMenu) {
+            if ($labels -notcontains "Sign in to GitHub$([char]0x2026)") { throw 'The sign-in action is missing.' }
+            '{"mode":"available","version":"v9.1.2"}' | Set-Content -LiteralPath (Join-Path $state 'software-update.json') -Encoding ascii
+            $poll = $releaseMenu.GetType().GetMethod('Poll', [Reflection.BindingFlags]'Instance,NonPublic')
+            $poll.Invoke($releaseMenu, @())
+            if (-not ($icon.ContextMenuStrip.Items | Where-Object Text -EQ "Download update v9.1.2$([char]0x2026)")) {
+                throw 'The tray did not offer the stable version.'
+            }
+            if (Test-Path -LiteralPath (Join-Path $state 'approved-release.txt')) {
+                throw 'The tray approved a download without the user choosing it.'
+            }
+        }
         $item = $icon.ContextMenuStrip.Items | Where-Object Text -EQ 'Update loot filter'
         $item.PerformClick()
         if ($item.Enabled) { throw 'Update did not disable while running.' }

@@ -15,6 +15,7 @@ internal sealed class LootfilterTray : ApplicationContext
     private readonly Icon brandIcon;
     private readonly ContextMenuStrip menu;
     private readonly ToolStripMenuItem updateItem;
+    private readonly ShujinReleaseMenu releases;
     private readonly string app, python, directory, league;
 
     [STAThread]
@@ -64,6 +65,8 @@ internal sealed class LootfilterTray : ApplicationContext
             Visible = true
         };
         icon.DoubleClick += (sender, args) => OpenSettings(false);
+        if (File.Exists(Path.Combine(app, "release-channel.json")))
+            releases = new ShujinReleaseMenu(menu, icon);
     }
 
     private static string Quote(string argument)
@@ -86,6 +89,8 @@ internal sealed class LootfilterTray : ApplicationContext
 
     private void Notify(string text, ToolTipIcon kind)
     {
+        if (releases != null)
+            releases.ResetBalloon();
         icon.ShowBalloonTip(3500, Product, text, kind);
     }
 
@@ -136,6 +141,8 @@ internal sealed class LootfilterTray : ApplicationContext
     {
         if (disposing)
         {
+            if (releases != null)
+                releases.Dispose();
             icon.Visible = false;
             icon.Dispose();
             if (brandIcon != null)

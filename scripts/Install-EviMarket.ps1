@@ -88,7 +88,7 @@ function Register-LocalTask($Name, $Entry, $Arguments, $Repeat, $Executable = $p
     $triggers = "<LogonTrigger><Enabled>true</Enabled><UserId>$sid</UserId></LogonTrigger>"
     if ($Repeat) {
         $start = (Get-Date).AddMinutes(30).ToString('yyyy-MM-ddTHH:mm:ss')
-        $interval = if ($Name -eq $updateName) { 'PT4H' } else { 'PT30M' }
+        $interval = 'PT30M'
         $triggers += "<TimeTrigger><Repetition><Interval>$interval</Interval></Repetition><StartBoundary>$start</StartBoundary><Enabled>true</Enabled></TimeTrigger>"
     }
     $limit = if ($Repeat) { 'PT5M' } else { 'PT0S' }
@@ -112,6 +112,13 @@ function Register-LocalTask($Name, $Entry, $Arguments, $Repeat, $Executable = $p
 if (-not $WatcherOnly) {
     $sourceChannel = Join-Path $PSScriptRoot 'release-channel.json'
     if (Test-Path -LiteralPath $sourceChannel -PathType Leaf) {
+        $tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-tools'
+        $bundledGh = Join-Path $tools 'gh.exe'
+        if (-not (Test-Path -LiteralPath $bundledGh -PathType Leaf)) {
+            throw 'The private sign-in helper is missing. Extract the entire Windows installer ZIP.'
+        }
+        $installedTools = (New-Item -ItemType Directory -Path (Join-Path $state 'ReleaseTools') -Force).FullName
+        Copy-Item -LiteralPath $bundledGh,(Join-Path $tools 'GitHub-CLI-LICENSE.txt') -Destination $installedTools -Force
         Copy-Item -LiteralPath $sourceChannel -Destination $app -Force
         $updater = Join-Path $state 'Update-EviMarket.ps1'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -Destination $updater -Force

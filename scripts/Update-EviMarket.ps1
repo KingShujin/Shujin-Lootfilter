@@ -72,6 +72,23 @@ function Start-EviWatchers([string]$App, [string[]]$Tasks) {
     throw 'The installed watchers did not start.'
 }
 
+function Update-Approved([string]$ChoicePath, [string]$Tag) {
+    if (-not (Test-Path -LiteralPath $ChoicePath -PathType Leaf)) { return $false }
+    return (Get-Content -LiteralPath $ChoicePath -Raw).Trim() -ceq $Tag
+}
+
+function Write-UpdateStatus([string]$Path, [string]$Mode, [string]$Version = '') {
+    $value = @{mode=$Mode;version=$Version} | ConvertTo-Json -Compress
+    if ((Test-Path -LiteralPath $Path -PathType Leaf) -and (Get-Content -LiteralPath $Path -Raw) -ceq $value) { return }
+    $temporary = "$Path.tmp"
+    [IO.File]::WriteAllText($temporary, $value)
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+    } else {
+        [IO.File]::Move($temporary, $Path)
+    }
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $state = Join-Path $env:LOCALAPPDATA 'EviMarketFilter'
@@ -87,6 +104,10 @@ $locked = $false
 $stage = $null
 $backup = Join-Path $state 'App.previous'
 $log = Join-Path $state 'app-update.log'
+$notification = Join-Path $state 'software-update.json'
+$approval = Join-Path $state 'approved-release.txt'
+$offer = ''
+$installing = $false
 try {
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { return }
@@ -99,36 +120,70 @@ try {
     $channel = Get-Content -LiteralPath (Join-Path $app 'release-channel.json') -Raw | ConvertFrom-Json
     if ($channel.repository -cnotmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$') { throw 'Invalid release repository.' }
     $installed = Release-Version $channel.version
-    if ((Test-EviGameOpen) -or
-        @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app)).Count) { return }
-    $gh = Get-Command gh.exe -ErrorAction SilentlyContinue
-    if (-not $gh) { throw 'Private updates require GitHub CLI signed in as a repository reader.' }
+    $gh = Join-Path $state 'ReleaseTools\gh.exe'
+    if (-not (Test-Path -LiteralPath $gh -PathType Leaf)) {
+        $systemGh = Get-Command gh.exe -ErrorAction SilentlyContinue
+        $gh = $systemGh.Source
+    }
+    if (-not $gh) {
+        Write-UpdateStatus $notification 'client-needed'
+        return
+    }
     $env:GH_PROMPT_DISABLED = '1'
-    $metadata = & $gh.Source api "repos/$($channel.repository)/releases/latest"
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot read the private release. Check GitHub CLI repository access.' }
+    Remove-Item Env:GH_TOKEN,Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+    $authenticated = $false
+    try {
+        & $gh auth status --hostname github.com 2>$null | Out-Null
+        $authenticated = $LASTEXITCODE -eq 0
+    } catch { }
+    if (-not $authenticated) {
+        Write-UpdateStatus $notification 'sign-in'
+        return
+    }
+    $metadata = & $gh api --hostname github.com "repos/$($channel.repository)/releases/latest"
+    if ($LASTEXITCODE -ne 0) {
+        Write-UpdateStatus $notification 'access-needed'
+        throw 'Cannot read the private release. Check the signed-in GitHub account and repository access.'
+    }
     $release = $metadata | ConvertFrom-Json
-    if ($release.draft -or $release.prerelease -or (Release-Version $release.tag_name) -le $installed) { return }
+    if ($release.draft -or $release.prerelease -or (Release-Version $release.tag_name) -le $installed) {
+        Write-UpdateStatus $notification 'current' $channel.version
+        return
+    }
     $tag = [string]$release.tag_name
-    $assets = @('evi-market-update.json','evi-market-update.sig','evi-market-update.zip')
-    # Existing manual-only versions must never be installed as automatic updates.
-    if (-not @($release.assets | Where-Object name -CEQ 'evi-market-update.json').Count) { return }
+    $assets = @('shujin-update.json','shujin-update.sig','shujin-update.zip')
+    # Only the prompted channel uses these assets. Older bootstrap versions intentionally ignore them.
+    if (-not @($release.assets | Where-Object name -CEQ 'shujin-update.json').Count) {
+        Write-UpdateStatus $notification 'current' $channel.version
+        return
+    }
     foreach ($name in $assets) {
         $asset = @($release.assets | Where-Object name -CEQ $name)
         if ($asset.Count -ne 1 -or $asset[0].size -lt 1 -or $asset[0].size -gt 5000000) {
             throw "The stable release has an invalid or missing $name asset."
         }
     }
+    $offer = $tag
+    if (-not (Update-Approved $approval $tag)) {
+        Write-UpdateStatus $notification 'available' $tag
+        return
+    }
+    Write-UpdateStatus $notification 'queued' $tag
+    if ((Test-EviGameOpen) -or
+        @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app)).Count) { return }
+    $installing = $true
+    Write-UpdateStatus $notification 'downloading' $tag
     $stage = Join-Path $state ('Update-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -Path $stage -ItemType Directory
     $next = (New-Item -Path (Join-Path $stage 'App') -ItemType Directory).FullName
     foreach ($name in $assets) {
-        & $gh.Source release download $tag --repo $channel.repository --pattern $name --output (Join-Path $stage $name)
+        & $gh release download $tag --repo $channel.repository --pattern $name --output (Join-Path $stage $name)
         if ($LASTEXITCODE -ne 0) { throw "Could not download $name." }
     }
-    $manifestPath = Join-Path $stage 'evi-market-update.json'
-    Assert-EviSignature $manifestPath (Join-Path $stage 'evi-market-update.sig') $channel.publicKey
+    $manifestPath = Join-Path $stage 'shujin-update.json'
+    Assert-EviSignature $manifestPath (Join-Path $stage 'shujin-update.sig') $channel.publicKey
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $zip = Join-Path $stage 'evi-market-update.zip'
+    $zip = Join-Path $stage 'shujin-update.zip'
     if ($manifest.version -cne $tag -or $manifest.repository -cne $channel.repository -or
         $manifest.size -ne (Get-Item -LiteralPath $zip).Length -or
         $manifest.sha256 -ine (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) {
@@ -141,7 +196,10 @@ try {
         throw 'The update did not pass its startup check before the deadline.'
     }
     if ($probe.ExitCode -ne 0) { throw 'The update failed its startup check.' }
-    if ((Test-EviGameOpen) -or @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app)).Count) { return }
+    if ((Test-EviGameOpen) -or @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app)).Count) {
+        Write-UpdateStatus $notification 'queued' $tag
+        return
+    }
     if (Test-Path -LiteralPath $backup) {
         [IO.Directory]::Move($backup, (Join-Path $stage 'Previous'))
     }
@@ -166,8 +224,10 @@ try {
         if ($trayRunning) { Start-ScheduledTask -TaskName $tray }
         throw
     }
+    Write-UpdateStatus $notification 'current' $tag
     Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) Installed $tag."
 } catch {
+    if ($installing) { Write-UpdateStatus $notification 'failed' $offer }
     Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) $($_.Exception.Message)"
     exit 1
 } finally {

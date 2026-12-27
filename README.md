@@ -29,7 +29,7 @@ Sign in with a GitHub account that has access to this private repository. Open *
 | **Refresh price** on a right-clicked row | Checks the selected item or market category. |
 | **Compare copied item** on a right-clicked row | Opens the PoE 2 price checker for item text copied in-game. |
 
-The app also checks PoE 2 market prices on a 30-minute schedule. App upgrades are separate and follow published stable releases.
+v1.0.4 and earlier use GitHub CLI sign-in. Install v1.0.5 or later once to switch to prompted updates. The app also checks PoE 2 market prices on a 30-minute schedule. App upgrades follow published stable releases. Once you choose **Download update**, installation waits until Path of Exile and the main app window are closed.
 
 ## Make it yours
 
@@ -45,7 +45,7 @@ The app also checks PoE 2 market prices on a 30-minute schedule. App upgrades ar
 | No filter in the game menu | Finish installing or use **Rebuild filter**, then look for **Shujin** under **Options → Game**. |
 | Filter rebuilt but still looks old | Select **Shujin** and enter your hideout with PoE 2 in the foreground and chat closed. PoE 1 uses the game's Reload Filter button. |
 | Prices are still unchanged | Check the latest price timestamp. The app can reuse a recent sample or show the last good prices during a cooldown. |
-| GitHub access denied | Sign into the account invited to this private repo. For app updates, use that same account in GitHub CLI. |
+| GitHub access denied | Sign into the account invited to this private repo. For app updates, use that same account when the tray opens GitHub sign-in. |
 | The tray icon seems missing | Check the hidden-icons arrow in the Windows notification area. |
 
 If you need help, open an [issue](https://github.com/KingShujin/Shujin-Lootfilter/issues/new) with your game version, league, and the action that failed. Logs are in `%LOCALAPPDATA%\EviMarketFilter`. Remove account details before sharing anything.

@@ -14,14 +14,14 @@ function Assert-Rejected([scriptblock]$Operation) {
 
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = Join-Path $root 'evi-market-update.zip'
+    $zip = Join-Path $root 'shujin-update.zip'
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $reader = [IO.StreamReader]::new($archive.GetEntry('release-channel.json').Open())
         try { $channel = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
     } finally { $archive.Dispose() }
-    $manifest = Join-Path $root 'evi-market-update.json'
-    $signature = Join-Path $root 'evi-market-update.sig'
+    $manifest = Join-Path $root 'shujin-update.json'
+    $signature = Join-Path $root 'shujin-update.sig'
     Assert-EviSignature $manifest $signature $channel.publicKey
     $meta = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
     if ($meta.sha256 -ne (Get-FileHash -LiteralPath $zip).Hash -or $meta.repository -ne $channel.repository) { throw 'Archive mismatch.' }
@@ -35,10 +35,25 @@ try {
     $archive = [IO.Compression.ZipFile]::Open($traversal, [IO.Compression.ZipArchiveMode]::Create)
     try { $null = $archive.CreateEntry('../escape.py') } finally { $archive.Dispose() }
     Assert-Rejected { Expand-EviUpdate $traversal $temp $channel.version $channel }
+    $status = Join-Path $temp 'software-update.json'
+    $choice = Join-Path $temp 'approved-release.txt'
+    Write-UpdateStatus $status 'available' $channel.version
+    if (Update-Approved $choice $channel.version) { throw 'A release was approved without a click.' }
+    [IO.File]::WriteAllText($choice, 'v0.0.0')
+    if (Update-Approved $choice $channel.version) { throw 'Approval leaked between versions.' }
+    [IO.File]::WriteAllText($choice, $channel.version)
+    if (-not (Update-Approved $choice $channel.version)) { throw 'Explicit approval was not recognized.' }
+    Write-UpdateStatus $status 'queued' $channel.version
+    if ((Get-Content -LiteralPath $status -Raw | ConvertFrom-Json).mode -ne 'queued') { throw 'Update state was not replaced.' }
     $installer = Join-Path $temp 'Installer'
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $root "Shujin-Lootfilter-$($channel.version)-win.zip"), $installer)
     & (Join-Path $installer 'runtime\python.exe') (Join-Path $temp 'evi_market_helper.py') --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime smoke test failed.' }
+    foreach ($asset in @("gh.exe", "GitHub-CLI-LICENSE.txt")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $installer "release-tools/$asset"))) {
+            throw "Full installer is missing $asset."
+        }
+    }
     & (Join-Path $PSScriptRoot 'Test-ShujinTray.ps1') -App $temp -Python (Join-Path $installer 'runtime\pythonw.exe')
     Write-Host 'Verified signed assets, tamper rejection, version ordering, unsafe ZIP rejection, and boot with bundled Python.'
 } finally {
