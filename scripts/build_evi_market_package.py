@@ -14,7 +14,8 @@ SOURCE = pathlib.Path(__file__).resolve().parent
 FILES = ("evi_row_quotes.py", "evi_market_http.py", "evi_app_instance.py", "evi_equipment_panel.py", "evi_drop_panel.py", "evi_drop_families.py", "evi_alert_preview.py", "evi_item_appearance.py", "evi_poe1_filter.py", "evi_native_filter.py", "evi_market_helper.py", "market_currency_settings.py", "refresh_market_filter.py",
          "evi_filter_reload.py", "evi_price_tooltip.py", "evi_item_pricing.py",
          "evi_craft_advice.py", "evi_craft_targets.py", "evi_base_opportunities.py",
-         "evi_craft_results.py", "evi_loot_policy.py", "Install-EviMarket.ps1", "Restart-EviMarket.ps1", "Update-EviMarket.ps1", "evi_market_hover.exe")
+         "evi_craft_results.py", "evi_loot_policy.py", "Install-EviMarket.ps1", "Restart-EviMarket.ps1", "Update-EviMarket.ps1", "Register-ShujinTray.ps1",
+         "evi_market_hover.exe", "shujin_lootfilter_tray.exe")
 EXCLUDED = {"__pycache__", "test", "tests", "site-packages", "ensurepip",
             "idlelib", "turtledemo", "pydoc_data"}
 INSTALL = '''@echo off
@@ -72,6 +73,13 @@ def build_hover(output):
                     str(project / "tools/PartyPointer2/OcrText.cs")], check=True)
 
 
+def build_tray(output):
+    compiler = pathlib.Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+    subprocess.run([str(compiler), "/nologo", "/optimize+", "/target:winexe", f"/out:{output}",
+                    "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
+                    str(SOURCE / "ShujinLootfilterTray.cs")], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=pathlib.Path)
@@ -90,7 +98,10 @@ def main():
     with TemporaryDirectory(prefix="shujin-lootfilter-") as scratch:
         worker = pathlib.Path(scratch) / "evi_market_hover.exe"
         build_hover(worker)
-        files = {name: worker if name == worker.name else SOURCE / name for name in FILES}
+        tray = pathlib.Path(scratch) / "shujin_lootfilter_tray.exe"
+        build_tray(tray)
+        binaries = {entry.name: entry for entry in (worker, tray)}
+        files = {name: binaries.get(name, SOURCE / name) for name in FILES}
         temporary = output.with_suffix(".zip.tmp")
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             archive.writestr("Install.cmd", INSTALL.replace("\n", "\r\n"))

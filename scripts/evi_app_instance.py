@@ -13,7 +13,7 @@ from market_currency_settings import STATE_DIR, atomic_write
 
 # Keep increasing this release number for packaged updates. The source stamp
 # also distinguishes successive local edits within a release.
-APP_BUILD = 2026122701
+APP_BUILD = 2026122702
 APP_MUTEX = r"Local\EviMarketAdaptiveSettings"
 EXIT_WAIT_MS = 7000
 WM_CLOSE = 0x0010
@@ -42,6 +42,8 @@ def winapi():
     user = ct.WinDLL("user32", use_last_error=True)
     declarations = (
         (kernel, "CreateMutexW", wt.HANDLE, (ct.c_void_p, wt.BOOL, wt.LPCWSTR)),
+        (kernel, "CreateEventW", wt.HANDLE, (ct.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)),
+        (kernel, "SetEvent", wt.BOOL, (wt.HANDLE,)),
         (kernel, "CloseHandle", wt.BOOL, (wt.HANDLE,)),
         (kernel, "WaitForSingleObject", wt.DWORD, (wt.HANDLE, wt.DWORD)),
         (kernel, "ReleaseMutex", wt.BOOL, (wt.HANDLE,)),
@@ -121,10 +123,14 @@ def close_previous(kernel, user, window, pid, created=None):
 
 
 class WindowLease:
-    def __init__(self, kernel, user, path, identity, release_startup):
+    def __init__(self, kernel, user, path, identity, release_startup, settings_event):
         self.kernel, self.user = kernel, user
         self.path, self.identity = path, identity
         self.release_startup = release_startup
+        self.settings_event = settings_event
+
+    def settings_requested(self):
+        return self.kernel.WaitForSingleObject(self.settings_event, 0) == 0
 
     def register(self, window):
         handle = self.kernel.OpenProcess(0x1000, False, os.getpid())
@@ -144,7 +150,8 @@ class WindowLease:
 
 @contextmanager
 def window_lease(identity, *, mutex_name=APP_MUTEX, folder=STATE_DIR,
-                 main_title="Evi Market Adaptive", settings_title="Evi Market Adaptive Settings"):
+                 main_title="Shujin Lootfilter", settings_title="Shujin Lootfilter Settings",
+                 open_settings=False):
     """Yield an exclusive window lease, or None when an equal/newer window owns it."""
     kernel, user = winapi()
     session = wt.DWORD()
@@ -156,6 +163,10 @@ def window_lease(identity, *, mutex_name=APP_MUTEX, folder=STATE_DIR,
         raise ct.WinError(ct.get_last_error())
     acquired = False
     presence = None
+    settings_event = kernel.CreateEventW(None, False, False, mutex_name + "-OpenSettings")
+    if not settings_event:
+        kernel.CloseHandle(gate)
+        raise ct.WinError(ct.get_last_error())
     try:
         acquired = kernel.WaitForSingleObject(gate, EXIT_WAIT_MS + 2000) in (0, 0x80)
         if not acquired:
@@ -172,7 +183,8 @@ def window_lease(identity, *, mutex_name=APP_MUTEX, folder=STATE_DIR,
             record = previous_state(path)
             if record and window_pid(user, record["window"]) != record["pid"]:
                 record = None
-            legacy_window = user.FindWindowW(None, main_title) if record is None else None
+            legacy_window = (user.FindWindowW(None, main_title) or user.FindWindowW(None, "Evi Market Adaptive")
+                             if record is None else None)
             if legacy_window or record and newer_than(identity, record["identity"]):
                 if record:
                     close_previous(kernel, user, record["window"], record["pid"], record["created"])
@@ -188,6 +200,8 @@ def window_lease(identity, *, mutex_name=APP_MUTEX, folder=STATE_DIR,
                     kernel.CloseHandle(presence)
                     presence = None
             if presence is None:
+                if open_settings:
+                    kernel.SetEvent(settings_event)
                 activate(user, main_title, settings_title)
 
         def release_startup():
@@ -196,7 +210,7 @@ def window_lease(identity, *, mutex_name=APP_MUTEX, folder=STATE_DIR,
                 kernel.ReleaseMutex(gate)
                 acquired = False
 
-        lease = WindowLease(kernel, user, path, identity, release_startup) if presence else None
+        lease = WindowLease(kernel, user, path, identity, release_startup, settings_event) if presence else None
         if lease is None:
             release_startup()
         yield lease
@@ -204,5 +218,6 @@ def window_lease(identity, *, mutex_name=APP_MUTEX, folder=STATE_DIR,
         if acquired:
             kernel.ReleaseMutex(gate)
         kernel.CloseHandle(gate)
+        kernel.CloseHandle(settings_event)
         if presence:
             kernel.CloseHandle(presence)

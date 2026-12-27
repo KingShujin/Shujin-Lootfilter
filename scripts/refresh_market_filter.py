@@ -18,6 +18,7 @@ import re
 import subprocess
 from urllib.parse import urlencode
 
+from evi_filter_reload import request_filter_reload
 from evi_market_http import MarketRateLimited, bulk_samples, paused_until, received_at, request_json
 from evi_loot_policy import priced_pickup_rules
 from evi_drop_families import basic_currency_names, drop_selectors, drop_visibility, families, family_catalog
@@ -786,7 +787,7 @@ def publish_filter(path, body):
     return True
 
 
-def rebuild_saved_filter(directory, league):
+def rebuild_saved_filter(directory, league, *, queue_reload=False):
     """Apply saved rules without network traffic or changing the price timestamp."""
     with filter_publish_lock(SNAPSHOT_PATH.with_name("filter-publish.lock")):
         now = utc_now()
@@ -796,7 +797,10 @@ def rebuild_saved_filter(directory, league):
         profile = profile_for(read_settings(), league, snapshot)
         output, priced = cached_filter(snapshot, profile, now)
         check_required_sounds(output, directory)
-        publish_filter(directory / FILTER_NAME, output)
+        path = directory / FILTER_NAME
+        publish_filter(path, output)
+        if queue_reload:
+            request_filter_reload(path)
         atomic_write(REFRESH_STATUS_PATH, json.dumps({
             "mode": "ready" if priced else "currency only",
             "updated": now.isoformat(), "league": league,
@@ -850,6 +854,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--league", default=DEFAULT_LEAGUE)
     parser.add_argument("--cached", action="store_true", help="Apply saved settings without downloading market data")
+    parser.add_argument("--queue-reload", action="store_true", help="Queue the cached filter for guarded in-game reload")
     parser.add_argument("--directory", type=Path, required=True)
     args = parser.parse_args()
     log_dir = Path(os.environ["LOCALAPPDATA"]) / "EviMarketFilter"
@@ -860,9 +865,11 @@ def main():
                   logging.StreamHandler()],
     )
 
+    if args.queue_reload and not args.cached:
+        parser.error("--queue-reload requires --cached")
     if args.cached:
         try:
-            rebuild_saved_filter(args.directory, args.league)
+            rebuild_saved_filter(args.directory, args.league, queue_reload=args.queue_reload)
         except (OSError, ValueError) as exc:
             logging.error("Local rebuild failed. %s", exc)
             return 1

@@ -11,10 +11,12 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import re
 import time
+from uuid import uuid4
 
 from market_currency_settings import STATE_DIR, atomic_write
 
 PREFERENCES = STATE_DIR / "reload-settings.json"
+REQUEST = STATE_DIR / "reload-request.json"
 STATUS = STATE_DIR / "reload-status.json"
 TASK_NAME = "Evi Market Adaptive - Reload in Hideout"
 FILTER_NAME = "Evi Market Adaptive.filter"
@@ -227,6 +229,19 @@ def filter_signature(path):
     return hashlib.sha256(b"\n".join(rules)).hexdigest()
 
 
+def request_filter_reload(path):
+    """Request a guarded in-game reload for the specific filter just written."""
+    atomic_write(REQUEST, json.dumps({
+        "filter": str(path.resolve()), "signature": filter_signature(path), "id": uuid4().hex,
+    }))
+
+
+def matching_reload_request(path, signature, last_request, request):
+    request_id = request.get("id")
+    return (signature is not None and isinstance(request_id, str) and request_id != last_request
+            and request.get("signature") == signature and request.get("filter") == str(path))
+
+
 def filter_selected(directory):
     config = directory / "poe2_production_Config.ini"
     expected = FILTER_NAME.encode().lower()
@@ -252,15 +267,18 @@ def watch(directory, client_log):
     tail = LogTail(client_log)
     filter_file = directory / FILTER_NAME
     signature, stat_key = None, None
-    last_sent = read_json(STATUS).get("signature")
+    previous = read_json(STATUS)
+    last_sent = previous.get("signature")
+    last_request = previous.get("request_id")
+    request_key, request = None, {}
     attempted = None
     last_status = None
 
     def status(message):
         nonlocal last_status
-        current = (message, last_sent)
+        current = (message, last_sent, last_request)
         if current != last_status:
-            atomic_write(STATUS, json.dumps({"message": message, "signature": last_sent}))
+            atomic_write(STATUS, json.dumps({"message": message, "signature": last_sent, "request_id": last_request}))
             logging.info(message)
             last_status = current
 
@@ -269,19 +287,34 @@ def watch(directory, client_log):
             system.pump_messages()
             arrival = tail.read()
             prefs = read_json(PREFERENCES)
-            enabled = prefs.get("enabled") is True
+            automatic = prefs.get("enabled") is True
+            stamp = filter_file.stat()
+            new_key = (stamp.st_mtime_ns, stamp.st_size)
+            if new_key != stat_key:
+                signature, stat_key = filter_signature(filter_file), new_key
+            try:
+                request_stamp = REQUEST.stat()
+                observed_request = (request_stamp.st_mtime_ns, request_stamp.st_size)
+            except FileNotFoundError:
+                observed_request = None
+            if request_key != observed_request:
+                request = read_json(REQUEST) if observed_request else {}
+                request_key = observed_request
+            manual = matching_reload_request(filter_file, signature, last_request, request)
+            if manual and signature == last_sent:
+                last_request = request["id"]
+                manual = False
+                status("Filter already loaded. Waiting for the next filter change.")
+            enabled = automatic or manual
             if system.configure_chat_guard(enabled):
                 watch_started = system.kernel.GetTickCount()
             system.game_pid = arrival.pid if enabled else 0
             if not enabled:
-                status("Automatic reload is off.")
+                status("Filter already loaded. Automatic reload is off." if signature == last_sent and last_request
+                       else "Automatic reload is off.")
             elif not filter_selected(directory):
                 status("Select Evi Market Adaptive in PoE 2 to enable automatic reload.")
             else:
-                stamp = filter_file.stat()
-                new_key = (stamp.st_mtime_ns, stamp.st_size)
-                if new_key != stat_key:
-                    signature, stat_key = filter_signature(filter_file), new_key
                 if signature == last_sent:
                     status("Reload command sent. Waiting for the next filter change.")
                 else:
@@ -305,6 +338,8 @@ def watch(directory, client_log):
                                 attempted = (pid, arrival.completed, signature)
                                 if system.reload(foreground, still_safe):
                                     last_sent = signature
+                                    if manual:
+                                        last_request = request["id"]
                                     status("Reload command sent. Waiting for the next filter change.")
                                 else:
                                     status("Reload could not be sent. Waiting for another hideout arrival or filter update.")
@@ -339,6 +374,7 @@ def apply_confirmed(directory, client_log):
         atomic_write(STATUS, json.dumps({
             "message": "Reload command sent. Waiting for the next filter change.",
             "signature": signature,
+            "request_id": read_json(STATUS).get("request_id"),
         }))
         return True
     finally:

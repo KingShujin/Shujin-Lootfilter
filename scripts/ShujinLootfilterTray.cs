@@ -1,0 +1,141 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+internal sealed class LootfilterTray : ApplicationContext
+{
+    private const string Product = "Shujin Lootfilter";
+    private const string TrayMutex = @"Local\ShujinLootfilterTray";
+    private readonly NotifyIcon icon;
+    private readonly ContextMenuStrip menu;
+    private readonly ToolStripMenuItem updateItem;
+    private readonly string app, python, directory, league;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length != 3 || !File.Exists(args[0]) || !Directory.Exists(args[1]) ||
+            String.IsNullOrWhiteSpace(args[2]))
+            return 2;
+
+        bool ownsTray;
+        using (new Mutex(true, TrayMutex, out ownsTray))
+        {
+            if (!ownsTray)
+                return 0;
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using (var tray = new LootfilterTray(args[0], args[1], args[2]))
+                Application.Run(tray);
+        }
+        return 0;
+    }
+
+    private LootfilterTray(string python, string directory, string league)
+    {
+        app = Path.GetDirectoryName(typeof(LootfilterTray).Assembly.Location);
+        this.python = python;
+        this.directory = directory;
+        this.league = league;
+
+        menu = new ContextMenuStrip();
+        var open = menu.Items.Add("Open Shujin Lootfilter", null, (sender, args) => OpenSettings(false));
+        open.Font = new Font(open.Font, FontStyle.Bold);
+        menu.Items.Add("Settings", null, (sender, args) => OpenSettings(true));
+        menu.Items.Add(new ToolStripSeparator());
+        updateItem = (ToolStripMenuItem)menu.Items.Add("Update loot filter", null, UpdateFilter);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit tray", null, (sender, args) => ExitThread());
+
+        icon = new NotifyIcon {
+            Icon = SystemIcons.Application,
+            Text = Product,
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        icon.DoubleClick += (sender, args) => OpenSettings(false);
+    }
+
+    private static string Quote(string argument)
+    {
+        return "\"" + Regex.Replace(argument, "(\\\\*)(\"|$)",
+            match => match.Groups[1].Value + match.Groups[1].Value +
+                (match.Groups[2].Value == "\"" ? "\\\"" : "")) + "\"";
+    }
+
+    private Process StartPython(string script, string arguments)
+    {
+        return Process.Start(new ProcessStartInfo {
+            FileName = python,
+            Arguments = Quote(Path.Combine(app, script)) + arguments,
+            WorkingDirectory = app,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+    }
+
+    private void Notify(string text, ToolTipIcon kind)
+    {
+        icon.ShowBalloonTip(3500, Product, text, kind);
+    }
+
+    private void OpenSettings(bool settings)
+    {
+        try
+        {
+            using (StartPython("evi_market_helper.py", settings ? " --settings" : ""))
+            {
+            }
+        }
+        catch (Exception error)
+        {
+            Notify("Could not open settings. " + error.Message, ToolTipIcon.Error);
+        }
+    }
+
+    private async void UpdateFilter(object sender, EventArgs args)
+    {
+        updateItem.Enabled = false;
+        updateItem.Text = "Updating loot filter…";
+        try
+        {
+            await Task.Run(() =>
+            {
+                using (var build = StartPython("refresh_market_filter.py",
+                    " --cached --queue-reload --directory " + Quote(directory) + " --league " + Quote(league)))
+                {
+                    build.WaitForExit();
+                    if (build.ExitCode != 0)
+                        throw new InvalidOperationException("The rebuild did not finish. See refresh.log.");
+                }
+            });
+            Notify("Filter saved. PoE 2 applies changes when your hideout is safe.", ToolTipIcon.Info);
+        }
+        catch (Exception error)
+        {
+            Notify("Could not update the loot filter. " + error.Message, ToolTipIcon.Error);
+        }
+        finally
+        {
+            updateItem.Text = "Update loot filter";
+            updateItem.Enabled = true;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            icon.Visible = false;
+            icon.Dispose();
+            menu.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

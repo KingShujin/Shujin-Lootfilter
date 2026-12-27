@@ -114,6 +114,7 @@ class MarketHelper:
         self.pending_quote = None
         self.active_market_menu = None
         self.inspector = None
+        self.settings_dialog = None
         self.row_quotes = {}
         self.refreshing_poe1 = False
         self.rebuild_requested_again = False
@@ -984,7 +985,12 @@ class MarketHelper:
             self.preview.set("Open Settings to change pickup thresholds and tooltip behavior.")
 
     def edit_rules(self, select_equipment=False):
-        dialog = tk.Toplevel(self.root)
+        if self.settings_dialog and self.settings_dialog.winfo_exists():
+            self.settings_dialog.deiconify()
+            self.settings_dialog.lift()
+            self.settings_dialog.focus_set()
+            return
+        dialog = self.settings_dialog = tk.Toplevel(self.root)
         dialog.title("Shujin Lootfilter Settings")
         dialog.transient(self.root)
         dialog.grab_set()
@@ -1649,6 +1655,15 @@ def open_settings_app(smoke, lease=None):
         if lease:
             root.update_idletasks()
             lease.register(root.winfo_id())
+
+            def open_requested_settings():
+                if lease.settings_requested():
+                    root.deiconify()
+                    root.lift()
+                    helper.edit_rules()
+                root.after(500, open_requested_settings)
+
+            root.after(500, open_requested_settings)
         if smoke:
             root.update_idletasks()
             if helper.game == "PoE 2" and helper.snapshot["prices"]:
@@ -1682,7 +1697,8 @@ def main():
     if "--smoke-test" in sys.argv:
         return open_settings_app(True)
     try:
-        with window_lease(build_identity(Path(__file__).resolve().parent)) as lease:
+        with window_lease(build_identity(Path(__file__).resolve().parent),
+                          open_settings="--settings" in sys.argv) as lease:
             return open_settings_app(False, lease) if lease else 0
     except OSError as error:
         ct.windll.user32.MessageBoxW(None, str(error), "Evi Market Adaptive", 0x10)

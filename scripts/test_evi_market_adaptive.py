@@ -342,6 +342,52 @@ class ReloadTests(TestCase):
             self.assertEqual(system.reload.call_count, 2)
             self.assertEqual(reload_helper.read_json(status)["signature"], reload_helper.filter_signature(filter_path))
 
+    def test_tray_request_reloads_once_with_automatic_reload_disabled(self):
+        import evi_filter_reload as reload_helper
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            client_log = root / "Game" / "logs" / "Client.txt"
+            filter_path = root / reload_helper.FILTER_NAME
+            filter_path.write_text("Show\n", encoding="utf-8")
+            (root / "poe2_production_Config.ini").write_text(
+                f"item_filter={reload_helper.FILTER_NAME}\n", encoding="utf-8")
+            prefs, status, request = (root / name for name in ("prefs.json", "status.json", "request.json"))
+            prefs.write_text('{"enabled": false}', encoding="utf-8")
+            system = Mock()
+            system.configure_chat_guard.return_value = False
+            system.foreground.return_value = (1, 42)
+            system.kernel.GetTickCount.side_effect = [900] + [2000] * 16
+            system.image.return_value = client_log.parent.parent / "PathOfExileSteam.exe"
+            system.modifiers_down.return_value = False
+            system.chat_tick = None
+            with (patch.object(reload_helper, "Windows", return_value=system),
+                  patch.object(reload_helper, "LogTail") as tail,
+                  patch.object(reload_helper, "STATE_DIR", root),
+                  patch.object(reload_helper, "STATUS", status),
+                  patch.object(reload_helper, "PREFERENCES", prefs),
+                  patch.object(reload_helper, "REQUEST", request),
+                  patch.object(reload_helper, "logging"),
+                  patch.object(reload_helper, "RotatingFileHandler")):
+                tail.return_value.read.return_value = Arrival(42, "Map", 0, 950)
+                reload_helper.request_filter_reload(filter_path)
+                queued = reload_helper.read_json(request)
+                self.assertFalse(reload_helper.matching_reload_request(root / "other.filter", queued["signature"], None, queued))
+
+                def between_passes(_seconds):
+                    if system.wait.call_count == 1:
+                        system.reload.assert_not_called()
+                        tail.return_value.read.return_value = Arrival(42, "HideoutShoreline", 1000, 950)
+                    elif system.wait.call_count == 2:
+                        system.reload.assert_called_once()
+                    else:
+                        self.assertEqual(system.reload.call_count, 1)
+                        raise KeyboardInterrupt
+
+                system.wait.side_effect = between_passes
+                with self.assertRaises(KeyboardInterrupt):
+                    reload_helper.watch(root, client_log)
+                self.assertEqual(reload_helper.read_json(status)["request_id"], queued["id"])
+
     def test_completed_hideout_allows_reload_but_loading_chat_maps_and_towns_block_it(self):
         a = Arrival()
         a.ingest(['2026/12/21 14:19:28 1000 x [DEBUG Client 42] Generating level 65 area "HideoutVampireManor"'])

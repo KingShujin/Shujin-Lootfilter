@@ -1,0 +1,45 @@
+[CmdletBinding()]
+param([string]$App, [string]$Python)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$original = $env:LOCALAPPDATA
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('shujin-tray-test-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $fixture
+try {
+    $env:LOCALAPPDATA = $fixture
+    $state = (New-Item -ItemType Directory -Path (Join-Path $fixture 'EviMarketFilter')).FullName
+    $game = (New-Item -ItemType Directory -Path (Join-Path $fixture 'Fake PoE')).FullName
+    '{ "profiles": {} }' | Set-Content -LiteralPath (Join-Path $state 'currency-settings.json') -Encoding ascii
+    $identity = [Reflection.Assembly]::LoadFile((Join-Path $App 'shujin_lootfilter_tray.exe'))
+    $type = $identity.GetType('LootfilterTray', $true)
+    $instance = [Activator]::CreateInstance($type, [Reflection.BindingFlags]'Instance,NonPublic', $null,
+                                          [object[]]@($Python,$game,'Fixture League'), $null)
+    try {
+        $icon = $type.GetField('icon', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($instance)
+        if (-not $icon.Visible) { throw 'Tray icon not visible.' }
+        $labels = @($icon.ContextMenuStrip.Items | Where-Object Text | ForEach-Object Text)
+        if ($labels -notcontains 'Settings' -or $labels -notcontains 'Exit tray') { throw 'Tray actions missing.' }
+        $item = $icon.ContextMenuStrip.Items | Where-Object Text -EQ 'Update loot filter'
+        $item.PerformClick()
+        if ($item.Enabled) { throw 'Update did not disable while running.' }
+        for ($i = 0; $i -lt 100 -and -not $item.Enabled; $i++) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 100
+        }
+        if (-not $item.Enabled) { throw 'The update menu item did not recover.' }
+        $filter = Join-Path $game 'Evi Market Adaptive.filter'
+        $request = Get-Content -LiteralPath (Join-Path $state 'reload-request.json') -Raw | ConvertFrom-Json
+        if (-not (Test-Path -LiteralPath $filter) -or $request.filter -ne $filter -or -not $request.id) {
+            throw 'The native tray action did not publish and queue the filter.'
+        }
+        "PASS native tray, menu click, backend publish, persisted safe reload request, and re-enabled action."
+    } finally {
+        $instance.Dispose()
+    }
+} finally {
+    $env:LOCALAPPDATA = $original
+    if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($fixture)).TrimEnd('\') -ieq [IO.Path]::GetTempPath().TrimEnd('\') -and
+        [IO.Path]::GetFileName($fixture) -match '^shujin-tray-test-[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

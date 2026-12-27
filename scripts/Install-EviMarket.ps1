@@ -13,6 +13,7 @@ $refreshName = 'Evi Market Adaptive - Refresh Prices'
 $reloadName = 'Evi Market Adaptive - Reload in Hideout'
 $tooltipName = 'Evi Market Adaptive - Item Tooltip'
 $updateName = 'Shujin Lootfilter - Stable Updates'
+$trayName = 'Shujin Lootfilter - System Tray'
 . (Join-Path $PSScriptRoot 'Restart-EviMarket.ps1')
 
 if (-not $GameDirectory) {
@@ -65,11 +66,11 @@ if ($WatcherOnly) {
     if (-not (Test-Path -LiteralPath (Join-Path $packageRuntime 'pythonw.exe') -PathType Leaf)) {
         throw 'The bundled Windows runtime is missing. Extract the entire ZIP before installing.'
     }
-    Stop-EviMarketTasks @($refreshName, $reloadName, $tooltipName, $updateName)
+    Stop-EviMarketTasks @($refreshName, $reloadName, $tooltipName, $updateName, $trayName)
     Get-EviMarketProcess -Entry $entries -AppDirectories $appDirectories | ForEach-Object { Stop-EviMarketProcess $_ }
     New-Item -ItemType Directory -Path $app,$runtime -Force | Out-Null
     Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.py' -File | Copy-Item -Destination $app -Force
-    foreach ($file in @('evi_market_hover.exe','Restart-EviMarket.ps1')) {
+    foreach ($file in @('evi_market_hover.exe','shujin_lootfilter_tray.exe','Restart-EviMarket.ps1','Register-ShujinTray.ps1')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $app -Force
     }
     Get-ChildItem -LiteralPath $packageRuntime | Copy-Item -Destination $runtime -Recurse -Force
@@ -150,6 +151,9 @@ Register-LocalTask $reloadName 'evi_filter_reload.py' $argsReload $false
 Start-ScheduledTask -TaskName $reloadName
 Register-LocalTask $tooltipName 'evi_price_tooltip.py' ('--client-log "' + $ClientLog + '"') $false
 Start-ScheduledTask -TaskName $tooltipName
+if (-not $WatcherOnly) {
+    & (Join-Path $app 'Register-ShujinTray.ps1') -Python $python -GameDirectory $GameDirectory -League $League
+}
 Write-Host 'Shujin Lootfilter is ready. Select Evi Market Adaptive under Options > Game in Path of Exile 2.'
 if (-not $NoLaunch -and (-not $WatcherOnly -or $oldSettings.Count)) {
     Start-EviMarketSettings -Python $python -App $app -Mode $settingsMode

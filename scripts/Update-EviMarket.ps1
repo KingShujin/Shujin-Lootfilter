@@ -33,7 +33,7 @@ function Expand-EviUpdate([string]$Zip, [string]$Target, [string]$Tag, $Channel)
         }
         foreach ($file in @('release-channel.json','Update-EviMarket.ps1','Restart-EviMarket.ps1',
             'refresh_market_filter.py','evi_filter_reload.py','evi_price_tooltip.py','evi_market_helper.py',
-            'evi_market_hover.exe')) {
+            'evi_market_hover.exe','shujin_lootfilter_tray.exe')) {
             if (-not $names.ContainsKey($file)) { throw "The app update is missing $file." }
         }
         $incoming = Get-Content -LiteralPath (Join-Path $Target 'release-channel.json') -Raw | ConvertFrom-Json
@@ -79,6 +79,7 @@ $app = Join-Path $state 'App'
 if ([IO.Path]::GetFullPath($PSScriptRoot) -ine [IO.Path]::GetFullPath($state)) { return }
 $tasks = @('Evi Market Adaptive - Item Tooltip','Evi Market Adaptive - Reload in Hideout')
 $refresh = 'Evi Market Adaptive - Refresh Prices'
+$tray = 'Shujin Lootfilter - System Tray'
 $entries = @('evi_market_helper.py','evi_price_tooltip.py','evi_filter_reload.py','refresh_market_filter.py')
 $python = Join-Path $state 'Runtime\pythonw.exe'
 $mutex = [Threading.Mutex]::new($false, 'Local\EviMarketAdaptiveUpdate')
@@ -145,21 +146,24 @@ try {
         [IO.Directory]::Move($backup, (Join-Path $stage 'Previous'))
     }
     $oldMoved = $false
+    $trayRunning = (Get-ScheduledTask -TaskName $tray -ErrorAction SilentlyContinue).State -eq 'Running'
     try {
-        Stop-EviMarketTasks (@($refresh) + $tasks)
+        Stop-EviMarketTasks (@($refresh, $tray) + $tasks)
         Get-EviMarketProcess -Entry $entries -AppDirectories @($app) | ForEach-Object { Stop-EviMarketProcess $_ }
         [IO.Directory]::Move($app, $backup)
         $oldMoved = $true
         [IO.Directory]::Move($next, $app)
         Start-EviWatchers $app $tasks
+        if ($trayRunning) { Start-ScheduledTask -TaskName $tray }
     } catch {
         if ($oldMoved) {
-            Stop-EviMarketTasks (@($refresh) + $tasks)
+            Stop-EviMarketTasks (@($refresh, $tray) + $tasks)
             Get-EviMarketProcess -Entry $entries -AppDirectories @($app) | ForEach-Object { Stop-EviMarketProcess $_ }
             if (Test-Path -LiteralPath $app) { [IO.Directory]::Move($app, (Join-Path $stage 'Failed')) }
             [IO.Directory]::Move($backup, $app)
         }
         Start-EviWatchers $app $tasks
+        if ($trayRunning) { Start-ScheduledTask -TaskName $tray }
         throw
     }
     Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) Installed $tag."

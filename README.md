@@ -2,6 +2,12 @@
 
 Shujin Lootfilter is a Windows helper for Path of Exile. Its existing in-game filter is still called **Evi Market Adaptive**.
 
+## System tray
+
+The installer starts Shujin Lootfilter in the Windows notification area and registers it for logon. Double-click the icon to open the main window. Right-click for Settings, **Update loot filter**, and Exit tray. Closing the main window leaves the tray running.
+
+**Update loot filter** rebuilds the configured PoE 2 filter from saved prices and queues a one-time reload. The watcher waits for the foreground game, a completed hideout entry, and a clear chat before applying it. Select **Evi Market Adaptive** once in PoE 2. No command needs to be typed by the user. This action neither fetches prices nor installs a software release.
+
 ## Install and update
 
 - Use the full Windows ZIP from a stable release. Extract it and run Install.cmd once.

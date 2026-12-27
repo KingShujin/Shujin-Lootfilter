@@ -39,6 +39,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $root "Shujin-Lootfilter-$($channel.version)-win.zip"), $installer)
     & (Join-Path $installer 'runtime\python.exe') (Join-Path $temp 'evi_market_helper.py') --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime smoke test failed.' }
+    & (Join-Path $PSScriptRoot 'Test-ShujinTray.ps1') -App $temp -Python (Join-Path $installer 'runtime\pythonw.exe')
     Write-Host 'Verified signed assets, tamper rejection, version ordering, unsafe ZIP rejection, and boot with bundled Python.'
 } finally {
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($temp)).TrimEnd('\') -ieq [IO.Path]::GetTempPath().TrimEnd('\') -and

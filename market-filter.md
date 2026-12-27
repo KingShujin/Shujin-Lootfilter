@@ -27,7 +27,7 @@ The filter and market table use the market rarity scale. The name and minimap al
 
 The standalone filter never imports the old template. The updater refreshes every 30 minutes and logs to **LocalAppData → EviMarketFilter → refresh.log**. If a refresh fails, it keeps a recent strict filter for the same league. With no qualifying snapshot or one at least two hours old, it writes a filter with currency and essential drops and resumes resale rules at the next successful refresh.
 
-Open **Evi Market Adaptive** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Price check**. **Refresh prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. You can also use **Reload Filter** in-game.
+Open **Evi Market Adaptive** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Price check**. **Refresh prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. The **Shujin Lootfilter** tray menu can rebuild from saved prices and queue one guarded PoE 2 reload. You can also use **Reload Filter** in-game.
 
 To install on another PC, extract **builds/Evi Market Adaptive Windows.zip** and run **Install.cmd**. The package includes the Windows runtime and generates the standalone filter from scratch.
 
