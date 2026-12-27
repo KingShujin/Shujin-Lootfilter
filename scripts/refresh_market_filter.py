@@ -817,7 +817,7 @@ def publish_managed_filters(directory, body, *, followed=None, use_personal=Fals
     return path
 
 
-def publish_for_profile(directory, local_body, snapshot, profile):
+def publish_for_profile(directory, local_body, snapshot, profile, *, force_shared_check=False):
     target = directory / FILTER_NAME
     league, rules = snapshot["league"], profile["rules"]
     if shared.publisher_for(directory, league):
@@ -827,7 +827,7 @@ def publish_for_profile(directory, local_body, snapshot, profile):
     if rules.get("native_active") or not shared.follower_install():
         return publish_managed_filters(directory, local_body, use_personal=True)
     try:
-        preset = shared.current_preset(rules, directory=directory, league=league)
+        preset = shared.current_preset(rules, directory=directory, league=league, force_check=force_shared_check)
         if preset:
             body = shared.compiled_filter(preset, league)
             if body is not None:
@@ -845,7 +845,7 @@ def publish_for_profile(directory, local_body, snapshot, profile):
     return publish_managed_filters(directory, safe, use_personal=True)
 
 
-def rebuild_saved_filter(directory, league, *, queue_reload=False):
+def rebuild_saved_filter(directory, league, *, queue_reload=False, repair=False):
     """Apply saved market prices and current personal or shared rules."""
     with filter_publish_lock(SNAPSHOT_PATH.with_name("filter-publish.lock")):
         now = utc_now()
@@ -855,8 +855,10 @@ def rebuild_saved_filter(directory, league, *, queue_reload=False):
         profile = profile_for(read_settings(), league, snapshot)
         output, priced = cached_filter(snapshot, profile, now)
         check_required_sounds(output, directory)
-        path = publish_for_profile(directory, output, snapshot, profile)
-        if queue_reload:
+        path = publish_for_profile(directory, output, snapshot, profile, force_shared_check=repair)
+        if repair:
+            request_filter_reload(path, force=True)
+        elif queue_reload:
             request_filter_reload(path)
         atomic_write(REFRESH_STATUS_PATH, json.dumps({
             "mode": "ready" if priced else "currency only",

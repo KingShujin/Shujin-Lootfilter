@@ -10,6 +10,8 @@ The app's **Active filter source** dropdown lists local filter files and online 
 
 When following **Evi Market Adaptive**, the market table and settings show the published rules and the price sample used to build them. Saving this source also queues it as the game selection. If PoE is already open, you can select it in-game immediately or let Shujin apply the selection when PoE closes.
 
+If familiar junk still shows, use **Sync published filter** to verify and repair the installed file, then use **Reload Filter** in PoE. **Filter status** separates the downloaded file, the selected filter name, and the last name PoE confirmed. Copy that report when troubleshooting a mismatch.
+
 The filter and market table use the market rarity scale. The name and minimap alert show market rank. Gear ground labels use a bright border and dark tinted background for native PoE rarity. Normal is white, Magic is blue, Rare is yellow, and Unique is copper. Currency keeps its market border.
 
 | Market rarity | Currency, whole stack | Loot resale and Gear resale or craft gain |

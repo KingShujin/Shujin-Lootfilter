@@ -231,10 +231,10 @@ def filter_signature(path):
     return hashlib.sha256(b"\n".join(rules)).hexdigest()
 
 
-def request_filter_reload(path):
+def request_filter_reload(path, *, force=False):
     """Request a guarded in-game reload for the specific filter just written."""
     atomic_write(REQUEST, json.dumps({
-        "filter": str(path.resolve()), "signature": filter_signature(path), "id": uuid4().hex,
+        "filter": str(path.resolve()), "signature": filter_signature(path), "id": uuid4().hex, "force": force,
     }))
 
 
@@ -275,6 +275,18 @@ def filter_load_mismatch(directory):
     selected, loaded = FILTER_SETTING.search(config), LOADED_FILTER_SETTING.search(config)
     return bool(selected and loaded and selected[2].strip().casefold() == FILTER_NAME.casefold()
                 and loaded[1].strip().casefold() != FILTER_NAME.casefold())
+
+
+def client_filter_status(directory):
+    try:
+        text = (directory / "poe2_production_Config.ini").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return "Unavailable", "Unavailable", "Unknown"
+    selected, loaded = FILTER_SETTING.search(text), LOADED_FILTER_SETTING.search(text)
+    hidden = re.search(r"(?im)^hide_all_filtered_ground_items[ \t]*=[ \t]*(true|false)(?=[ \t]*\r?$)", text)
+    return (selected[2].strip() if selected and selected[2].strip() else "None",
+            loaded[1].strip() if loaded and loaded[1].strip() else "Unknown",
+            ("On" if hidden[1].casefold() == "true" else "Off") if hidden else "Unknown")
 
 
 def request_evi_selection(directory):
@@ -383,21 +395,22 @@ def watch(directory, client_log):
                 request = read_json(REQUEST) if observed_request else {}
                 request_key = observed_request
             manual = matching_reload_request(filter_file, signature, last_request, request)
-            if manual and signature == last_sent:
+            force = manual and request.get("force") is True
+            if manual and signature == last_sent and not force:
                 last_request = request["id"]
                 manual = False
-                status("Filter already loaded. Waiting for the next filter change.")
+                status("A reload was already requested for this filter version.")
             enabled = automatic or manual
             if system.configure_chat_guard(enabled):
                 watch_started = system.kernel.GetTickCount()
             system.game_pid = arrival.pid if enabled else 0
             if not enabled:
-                status("Filter already loaded. Automatic reload is off." if signature == last_sent and last_request
+                status("Reload command sent. Automatic reload is off." if signature == last_sent and last_request
                        else "Automatic reload is off.")
             elif selected is None:
                 status("Select Evi Market Adaptive in PoE 2 to enable automatic reload.")
             else:
-                if signature == last_sent:
+                if signature == last_sent and not force:
                     status("Reload command sent. Waiting for the next filter change.")
                 else:
                     foreground = system.foreground()
@@ -405,7 +418,7 @@ def watch(directory, client_log):
                     now = system.kernel.GetTickCount()
                     if not arrival.safe(pid, now, watch_started, system.chat_tick):
                         status("Filter ready. Waiting for a foreground hideout with chat clear.")
-                    elif (pid, arrival.completed, signature) != attempted:
+                    elif (pid, arrival.completed, signature, request.get("id") if force else None) != attempted:
                         exe = system.image(pid)
                         if exe and exe.name.casefold() in CLIENTS and exe.parent == client_log.parent.parent:
                             def still_safe():
@@ -418,7 +431,7 @@ def watch(directory, client_log):
                                         and selected_managed_filter(directory) == filter_file)
 
                             if still_safe():
-                                attempted = (pid, arrival.completed, signature)
+                                attempted = (pid, arrival.completed, signature, request.get("id") if force else None)
                                 if system.reload(foreground, still_safe):
                                     last_sent = signature
                                     if manual:

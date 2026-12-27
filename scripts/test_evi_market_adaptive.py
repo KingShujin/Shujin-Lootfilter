@@ -444,6 +444,7 @@ class ReloadTests(TestCase):
                 reload_helper.request_filter_reload(filter_path)
                 queued = reload_helper.read_json(request)
                 self.assertFalse(reload_helper.matching_reload_request(root / "other.filter", queued["signature"], None, queued))
+                repaired = {}
 
                 def between_passes(_seconds):
                     if system.wait.call_count == 1:
@@ -451,14 +452,18 @@ class ReloadTests(TestCase):
                         tail.return_value.read.return_value = Arrival(42, "HideoutShoreline", 1000, 950)
                     elif system.wait.call_count == 2:
                         system.reload.assert_called_once()
+                        reload_helper.request_filter_reload(filter_path, force=True)
+                        repaired.update(reload_helper.read_json(request))
+                    elif system.wait.call_count == 3:
+                        self.assertEqual(system.reload.call_count, 2)
                     else:
-                        self.assertEqual(system.reload.call_count, 1)
+                        self.assertEqual(system.reload.call_count, 2)
                         raise KeyboardInterrupt
 
                 system.wait.side_effect = between_passes
                 with self.assertRaises(KeyboardInterrupt):
                     reload_helper.watch(root, client_log)
-                self.assertEqual(reload_helper.read_json(status)["request_id"], queued["id"])
+                self.assertEqual(reload_helper.read_json(status)["request_id"], repaired["id"])
 
     def test_completed_hideout_allows_reload_but_loading_chat_maps_and_towns_block_it(self):
         a = Arrival()

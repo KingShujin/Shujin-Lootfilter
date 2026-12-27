@@ -28,7 +28,8 @@ from evi_drop_panel import DropPanel
 from evi_equipment_panel import EquipmentPanel
 from evi_item_appearance import ItemAppearance, color_hex
 from evi_filter_backups import FilterBackups, read_filter_backup, write_filter_backup
-from evi_filter_reload import PREFERENCES, SELECTION, STATUS, filter_load_mismatch, read_json, request_evi_selection
+from evi_filter_reload import (PREFERENCES, SELECTION, STATUS, client_filter_status, filter_load_mismatch, read_json,
+                               request_evi_selection)
 from evi_price_tooltip import Inspector, preferences as tooltip_preferences, save_preferences as save_tooltip_preferences
 from evi_base_opportunities import BASES, opportunity
 from evi_item_pricing import ITEMS_CACHE, canonical_base, parse_item
@@ -132,6 +133,7 @@ class MarketHelper:
         self.row_quotes = {}
         self.refreshing_poe1 = False
         self.rebuild_requested_again = False
+        self.repair_requested = False
         self.rebuild_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="EviFilterBuild")
         self.quote_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="EviRowQuote")
         self.configure_window()
@@ -193,6 +195,11 @@ class MarketHelper:
         if self.followed_market and self.followed_market.get("updated"):
             return datetime.fromisoformat(self.followed_market["updated"])
         return utc_now()
+
+    def follows_published_source(self):
+        return (self.followed_filter is not None and shared_preset.follower_install()
+                and not self.profile["rules"].get("native_active")
+                and not shared_preset.publisher_for(self.followed_filter.parent, self.profile_key))
 
     def switch_game(self, _event=None):
         game = self.game_option.get()
@@ -481,8 +488,9 @@ class MarketHelper:
         ttk.Label(footer, textvariable=self.status, style="Muted.TLabel",
                   wraplength=700, justify="left").pack(side="left", fill="x", expand=True)
         self.apply_button = ttk.Button(footer, text="Rebuild filter", style="Accent.TButton",
-                                       command=self.rebuild)
+                                       command=lambda: self.rebuild(repair=self.follows_published_source()))
         self.apply_button.pack(side="right")
+        ttk.Button(footer, text="Filter status…", command=self.show_filter_status).pack(side="right", padx=(0, 8))
 
     def open_price_check(self):
         if self.game != "PoE 2":
@@ -1827,6 +1835,7 @@ class MarketHelper:
                 if quote is not None:
                     detail += f" ≈ {quote:.4g}c"
         self.market_status.set(f"{league}  |  {active}  |  {detail}")
+        self.apply_button.configure(text="Sync published filter" if self.follows_published_source() else "Rebuild filter")
 
     def persist_rules(self, rules):
         desired = {**self.profile, "rules": rules}
@@ -1851,9 +1860,39 @@ class MarketHelper:
         self.update_preview()
         self.update_market_status()
 
-    def rebuild(self):
+    def show_filter_status(self):
+        if self.followed_filter is None:
+            messagebox.showinfo("Filter status", "This check needs the configured PoE 2 filter directory.", parent=self.root)
+            return
+        preset = shared_preset.applied_preset(self.followed_filter)
+        artifact = preset.get("compiled") if preset else None
+        selected, loaded, hidden = client_filter_status(self.followed_filter.parent)
+        version = read_json(Path(__file__).with_name("release-channel.json")).get("version", "Local build")
+        lines = [
+            f"Shujin Lootfilter {version}",
+            f"Source: {self.profile['rules'].get('native_active') or 'Evi Market Adaptive'}",
+            f"Exact published file: {'Verified' if artifact else 'Not verified'}",
+            f"Filter checksum: {artifact['sha256'][:16] if artifact else 'Unavailable'}",
+            f"Selected in PoE: {selected}",
+            f"Last successfully loaded name: {loaded}",
+            f"Hide filtered ground items: {hidden}",
+        ]
+        if self.follows_published_source():
+            lines.append("Use PoE’s Reload Filter button to apply the file." if artifact
+                         else "Click Sync published filter to download and verify the file.")
+        report = "\n".join(lines)
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Filter status")
+        dialog.transient(self.root)
+        pane = ttk.Frame(dialog, padding=16)
+        pane.pack(fill="both", expand=True)
+        ttk.Label(pane, text=report, justify="left", wraplength=420).pack(anchor="w")
+        ttk.Button(pane, text="Copy status", command=lambda: self.copy_market_text(report)).pack(anchor="e", pady=(12, 0))
+
+    def rebuild(self, *, repair=False):
         if self.pending_rebuild is not None:
             self.rebuild_requested_again = True
+            self.repair_requested |= repair
             return
         if self.game == "PoE 2":
             try:
@@ -1863,12 +1902,14 @@ class MarketHelper:
                 return
         league = self.snapshot["league"]
         self.apply_button.configure(state="disabled")
-        self.status.set("Rebuilding with saved prices…")
+        self.status.set("Downloading and checking the published filter…" if repair
+                        else "Rebuilding with saved prices…")
 
         if self.game == poe1.PROFILE:
             self.pending_rebuild = self.rebuild_worker.submit(lambda: poe1.publish(game_filter_directory(poe1.PROFILE)))
         else:
-            self.pending_rebuild = self.rebuild_worker.submit(lambda: rebuild_saved_filter(game_filter_directory(), league))
+            self.pending_rebuild = self.rebuild_worker.submit(
+                lambda: rebuild_saved_filter(game_filter_directory(), league, repair=repair))
 
     def refresh(self):
         if self.pending or self.refreshing_poe1:
@@ -1957,6 +1998,10 @@ class MarketHelper:
                 priced = future.result()
                 message = ("Imported filter rebuilt" if self.rules.get("native_active") else
                            "Filter rebuilt" if priced else "Filter rebuilt with essentials and custom rules")
+                if self.follows_published_source():
+                    applied = shared_preset.applied_preset(self.followed_filter)
+                    message = ("Exact published file verified" if applied and applied.get("compiled")
+                               else "Published filter unavailable. Using the strict fallback.")
                 if self.refreshing_poe1:
                     message = "PoE 1 prices updated and filter rebuilt"
                 action = ("reloads in hideout" if self.game == "PoE 2" and self.auto_reload.get()
@@ -1971,7 +2016,9 @@ class MarketHelper:
             self.refreshing_poe1 = False
             if self.rebuild_requested_again:
                 self.rebuild_requested_again = False
-                self.rebuild()
+                repair = self.repair_requested
+                self.repair_requested = False
+                self.rebuild(repair=repair)
         self.update_reload_status()
         self.update_market_status()
         try:
@@ -2040,6 +2087,9 @@ def open_settings_app(smoke, lease=None):
             root.after_idle(helper.edit_rules, True)
         elif "--settings" in sys.argv:
             root.after_idle(helper.edit_rules)
+        if helper.follows_published_source() and (
+                "--minimized" in sys.argv or not (helper.following_preset or {}).get("compiled")):
+            root.after_idle(lambda: helper.rebuild(repair=True))
     except (OSError, ValueError, KeyError) as error:
         if smoke:
             raise
