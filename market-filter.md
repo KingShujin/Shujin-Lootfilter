@@ -4,11 +4,11 @@ The scheduled filter uses the active league price snapshot. Hover and copy toolt
 
 ## Strict filter
 
-Select **Evi Market Adaptive** in PoE 2 under **Options → Game**. The app applies the published rules using your league's prices and keeps the last good copy if the preset is unavailable. Other installed filters remain selectable.
+Select **Evi Market Adaptive** in PoE 2 under **Options → Game**. The app installs the exact published drop rules and keeps the last verified copy if the feed is unavailable. Other installed filters remain selectable.
 
 The app's **Active filter source** dropdown lists local filter files and online filters PoE has already downloaded. Online entries are labeled **Online**. Select a filter and save to use its rules as the source.
 
-When following **Evi Market Adaptive**, the market table and settings show the rules applied to the generated filter. Pickup thresholds use the market prices cached on that PC. Saving this source also queues it as the game selection. If PoE is already open, you can select it in-game immediately or let Shujin apply the selection when PoE closes.
+When following **Evi Market Adaptive**, the market table and settings show the published rules and the price sample used to build them. Saving this source also queues it as the game selection. If PoE is already open, you can select it in-game immediately or let Shujin apply the selection when PoE closes.
 
 The filter and market table use the market rarity scale. The name and minimap alert show market rank. Gear ground labels use a bright border and dark tinted background for native PoE rarity. Normal is white, Magic is blue, Rare is yellow, and Unique is copper. Currency keeps its market border.
 

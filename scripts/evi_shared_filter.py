@@ -1,13 +1,19 @@
 """Publish the owner's public PoE 2 preset and retain a validated copy for followers."""
 
 import base64
+from datetime import datetime
+import gzip
+import hashlib
+import io
 import json
+import re
 import shutil
 import subprocess
 import time
 from urllib.request import Request, urlopen
+import zlib
 
-from evi_native_filter import check_game
+from evi_native_filter import check_game, filter_blocks, validate_native
 from market_currency_settings import STATE_DIR, atomic_write, normalize_filter_rules, revision
 
 
@@ -21,6 +27,13 @@ APPLIED = STATE_DIR / "applied-shujin-poe2.json"
 PUBLISHED = STATE_DIR / "published-shujin-revision"
 STATUS = STATE_DIR / "shared-shujin-status.json"
 MAX_BYTES = 512 * 1024
+MAX_FILTER_BYTES = 2 * 1024 * 1024
+MARKET_FIELDS = frozenset({
+    "league", "updated", "prices", "raw_prices", "changes", "item_prices", "volumes",
+    "gem_volumes", "item_catalog", "catalog_loot_quotes", "unique_bases", "unique_details",
+    "currencies", "loot_names", "base_opportunities", "craft_targets", "waystone_quote",
+    "exchange_categories", "exchange_ids",
+})
 CHECK_INTERVAL = 60
 SHARED_HEADER = "# Evi Market Adaptive shared preset | "
 
@@ -51,6 +64,82 @@ def make_preset(rules):
     return {"schema": 1, "game": "PoE 2", "revision": revision(rules), "rules": rules}
 
 
+def payload_hash(payload):
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _pack(payload):
+    return base64.b64encode(gzip.compress(payload, mtime=0)).decode("ascii")
+
+
+def _unpack(value):
+    if not isinstance(value, str) or len(value) > MAX_BYTES:
+        raise ValueError("Invalid shared filter attachment.")
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(value, validate=True))) as stream:
+            payload = stream.read(MAX_FILTER_BYTES + 1)
+    except (EOFError, OSError, zlib.error) as error:
+        raise ValueError("Unreadable shared filter attachment.") from error
+    if len(payload) > MAX_FILTER_BYTES:
+        raise ValueError("Shared filter attachment exceeds its size limit.")
+    return payload
+
+
+def portable_filter(body):
+    # Custom sound files belong to the owner's PC and may not be installed elsewhere.
+    return re.sub(r'(?im)^([ \t]*)CustomAlertSound(?:Optional)?[ \t]+[^\r\n]+', r'\1CustomAlertSoundOptional None', body)
+
+
+def compiled_preset(rules, body, snapshot):
+    preset = make_preset(rules)
+    payload = portable_filter(body).encode("utf-8")
+    _check_filter(payload)
+    sample = {key: value for key, value in snapshot.items() if key in MARKET_FIELDS}
+    preset["compiled"] = {
+        "league": snapshot["league"], "sha256": payload_hash(payload), "filter": _pack(payload),
+        "market": _pack(json.dumps(sample, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
+    }
+    return preset
+
+
+def _check_filter(payload):
+    body = payload.decode("utf-8")
+    if not body.startswith("# Evi Market Adaptive |"):
+        raise ValueError("The published file is not an Evi Market Adaptive filter.")
+    check_game(validate_native(body), "PoE 2")
+    blocks = list(filter_blocks(body))
+    last_action, last_rules = blocks[-1]
+    if last_action != "Hide" or any(line.strip() and not line.lstrip().startswith("#")
+                                    for line in last_rules.splitlines()[1:]):
+        raise ValueError("The published filter is missing its final hide rule.")
+    return body
+
+
+def compiled_filter(preset, league):
+    artifact = preset.get("compiled")
+    if not isinstance(artifact, dict) or artifact.get("league") != league:
+        return None
+    payload = _unpack(artifact.get("filter"))
+    if payload_hash(payload) != artifact.get("sha256"):
+        raise ValueError("Published filter content does not match its checksum.")
+    return _check_filter(payload)
+
+
+def compiled_market(preset):
+    artifact = preset.get("compiled")
+    if not artifact:
+        return None
+    market = json.loads(_unpack(artifact.get("market")))
+    if (not isinstance(market, dict) or market.get("league") != artifact.get("league")
+            or not isinstance(market.get("prices", {}), dict) or not isinstance(market.get("updated", ""), str)):
+        raise ValueError("Published price sample does not match the filter's league.")
+    if market.get("updated"):
+        datetime.fromisoformat(market["updated"])
+    market.setdefault("updated", "")
+    market.setdefault("prices", {})
+    return market
+
+
 def parse_preset(payload):
     if len(payload) > MAX_BYTES:
         raise ValueError("Shujin preset is too large.")
@@ -60,6 +149,13 @@ def parse_preset(payload):
     preset = make_preset(data.get("rules"))
     if preset["revision"] != data.get("revision"):
         raise ValueError("Shujin preset revision does not match its rules.")
+    if "compiled" in data:
+        artifact = data["compiled"]
+        if not isinstance(artifact, dict) or not isinstance(artifact.get("league"), str):
+            raise ValueError("Invalid compiled filter attachment.")
+        preset["compiled"] = artifact
+        compiled_filter(preset, artifact["league"])
+        compiled_market(preset)
     return preset
 
 
@@ -103,13 +199,20 @@ def applied_preset(filter_path):
             marker = source.readline(256).strip()
     except (OSError, UnicodeError):
         return None
-    if not marker.startswith(SHARED_HEADER):
-        return None
-    expected = marker.removeprefix(SHARED_HEADER)
+    expected = marker.removeprefix(SHARED_HEADER) if marker.startswith(SHARED_HEADER) else None
     for path in (APPLIED, CACHE):
         preset = cached_preset(path)
-        if preset and preset["revision"] == expected:
-            return preset
+        if preset:
+            artifact = preset.get("compiled")
+            if artifact and marker.startswith("# Evi Market Adaptive |"):
+                try:
+                    with filter_path.open("rb") as stream:
+                        if payload_hash(stream.read(MAX_FILTER_BYTES + 1)) == artifact["sha256"]:
+                            return preset
+                except OSError:
+                    return None
+            elif preset["revision"] == expected:
+                return preset
     return None
 
 
@@ -131,7 +234,7 @@ def _github(cli, method, endpoint, payload=None):
 
 
 def publish_preset(preset):
-    identifier = preset["revision"]
+    identifier = revision(preset) if preset.get("compiled") else preset["revision"]
     if PUBLISHED.exists() and PUBLISHED.read_text(encoding="utf-8").strip() == identifier:
         return
     cli = shutil.which("gh.exe")
@@ -163,22 +266,21 @@ def download_preset():
     return parse_preset(base64.b64decode("".join(file["content"].split()), validate=True))
 
 
+def follower_install():
+    return (STATE_DIR / "App" / "release-channel.json").is_file()
+
+
 def current_preset(rules, *, directory, league, force_check=False):
     # Only the registered filter directory and league can publish.
     if publisher_for(directory, league):
-        preset = make_preset(rules)
-        try:
-            publish_preset(preset)
-            _status("Your Evi Market Adaptive rules are shared.")
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            _status("Could not publish Evi Market Adaptive. The app will retry on the next rebuild.")
-        return preset
+        return None
 
-    if not (STATE_DIR / "App" / "release-channel.json").is_file():
+    if not follower_install():
         return None
     cached = cached_preset()
     checked = _read_status().get("checked", 0)
-    if not force_check and isinstance(checked, (float, int)) and 0 <= time.time() - checked < CHECK_INTERVAL:
+    if (cached and cached.get("compiled") and not force_check and isinstance(checked, (float, int))
+            and 0 <= time.time() - checked < CHECK_INTERVAL):
         return cached
     try:
         preset = download_preset()
@@ -189,3 +291,11 @@ def current_preset(rules, *, directory, league, force_check=False):
     except (OSError, ValueError, ArithmeticError):
         _status("Using the last downloaded rules." if cached else "Published rules are temporarily unavailable.")
         return cached
+
+
+def publish_compiled_filter(rules, body, snapshot):
+    try:
+        publish_preset(compiled_preset(rules, body, snapshot))
+        _status("Your exact Evi Market Adaptive filter is shared.")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        _status("Could not publish Evi Market Adaptive. The app will retry on the next rebuild.")

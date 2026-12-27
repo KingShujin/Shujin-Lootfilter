@@ -258,12 +258,23 @@ def selected_managed_filter(directory):
 
 
 FILTER_SETTING = re.compile(r"(?im)^(item_filter[ \t]*=[ \t]*)([^\r\n]*)(?=\r?$)")
+LOADED_FILTER_SETTING = re.compile(r"(?im)^item_filter_loaded_successfully[ \t]*=[ \t]*([^\r\n]*)")
 
 
 def selected_filter_value(directory):
     config = (directory / "poe2_production_Config.ini").read_text(encoding="utf-8-sig", errors="replace")
     match = FILTER_SETTING.search(config)
     return match[2].strip() if match else ""
+
+
+def filter_load_mismatch(directory):
+    try:
+        config = (directory / "poe2_production_Config.ini").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return False
+    selected, loaded = FILTER_SETTING.search(config), LOADED_FILTER_SETTING.search(config)
+    return bool(selected and loaded and selected[2].strip().casefold() == FILTER_NAME.casefold()
+                and loaded[1].strip().casefold() != FILTER_NAME.casefold())
 
 
 def request_evi_selection(directory):

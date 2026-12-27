@@ -28,7 +28,7 @@ from evi_drop_panel import DropPanel
 from evi_equipment_panel import EquipmentPanel
 from evi_item_appearance import ItemAppearance, color_hex
 from evi_filter_backups import FilterBackups, read_filter_backup, write_filter_backup
-from evi_filter_reload import PREFERENCES, SELECTION, STATUS, read_json, request_evi_selection
+from evi_filter_reload import PREFERENCES, SELECTION, STATUS, filter_load_mismatch, read_json, request_evi_selection
 from evi_price_tooltip import Inspector, preferences as tooltip_preferences, save_preferences as save_tooltip_preferences
 from evi_base_opportunities import BASES, opportunity
 from evi_item_pricing import ITEMS_CACHE, canonical_base, parse_item
@@ -144,13 +144,14 @@ class MarketHelper:
         self.root.after(1800, self.poll_snapshot)
 
     def load_workspace(self):
-        self.snapshot = self.game_snapshot()
+        self.snapshot = self.local_snapshot = self.game_snapshot()
         self.settings = read_settings()
         self.profile_key = poe1.PROFILE if self.game == poe1.PROFILE else self.snapshot["league"]
         self.profile = profile_for(self.settings, self.profile_key, self.snapshot)
         self.followed_filter = None
         self.preset_stamp = None
         self.following_preset = None
+        self.followed_market = None
         if self.game == "PoE 2":
             try:
                 self.followed_filter = game_filter_directory() / FILTER_NAME
@@ -169,6 +170,7 @@ class MarketHelper:
         if (self.followed_filter is None or local.get("native_active")
                 or shared_preset.publisher_for(self.followed_filter.parent, self.profile_key)):
             self.following_preset = self.preset_stamp = None
+            self.followed_market = None
         else:
             stamps = []
             for path in (self.followed_filter, shared_preset.APPLIED, shared_preset.CACHE):
@@ -180,9 +182,17 @@ class MarketHelper:
             stamps = tuple(stamps)
             if stamps != self.preset_stamp:
                 self.following_preset = shared_preset.applied_preset(self.followed_filter)
+                self.followed_market = (shared_preset.compiled_market(self.following_preset)
+                                        if self.following_preset else None)
                 self.preset_stamp = stamps
         self.rules = self.following_preset["rules"] if self.following_preset else local
+        self.snapshot = self.followed_market or self.local_snapshot
         return self.rules != old or previous != self.following_preset
+
+    def filter_price_time(self):
+        if self.followed_market and self.followed_market.get("updated"):
+            return datetime.fromisoformat(self.followed_market["updated"])
+        return utc_now()
 
     def switch_game(self, _event=None):
         game = self.game_option.get()
@@ -746,7 +756,7 @@ class MarketHelper:
         volume = Decimal(self.snapshot.get("volumes", {}).get(name, 0))
         pickup = resale_lot(raw, effective, currency=currency, volume=volume) if effective is not None else None
         if self.rules.get("pickup_floor"):
-            if (not fresh_value_snapshot(self.snapshot, utc_now(), self.rules, self.game)
+            if (not fresh_value_snapshot(self.snapshot, self.filter_price_time(), self.rules, self.game)
                     or not exchange_rankable(name, volume, self.rules["volume"])):
                 pickup = None
             label = f"{pickup:,}+" if pickup is not None else "No priced rule"
@@ -769,7 +779,7 @@ class MarketHelper:
             qualified = (count for count, rank in valued_stack_ranks(category, raw, pickup, divine, self.rules)
                          if rank >= minimum_rank)
             pickup = (min(qualified, default=None) if exchange_rankable(name, volume, self.rules["volume"])
-                      and fresh_value_snapshot(self.snapshot, utc_now(), self.rules, self.game) else None)
+                      and fresh_value_snapshot(self.snapshot, self.filter_price_time(), self.rules, self.game) else None)
             label = f"{pickup:,}+" if pickup is not None else "No priced rule"
         ranked = pickup is not None and exchange_rankable(name, volume, self.rules["volume"])
         rank = tier_index(category, raw * pickup if ranked else None, divine, self.rules)
@@ -784,7 +794,7 @@ class MarketHelper:
         except ValueError:
             effective = None
         floor = Decimal(effective["resale_floor"]) if effective is not None else Decimal("Infinity")
-        now = utc_now()
+        now = self.filter_price_time()
         prices = self.snapshot["prices"]
         if self.game == poe1.PROFILE and self.snapshot.get("league_request", "") != self.rules.get("poe1_league", ""):
             prices = {}
@@ -1394,7 +1404,10 @@ class MarketHelper:
                 following = (self.followed_filter is not None and active_filter.get() == personal_source
                              and not shared_preset.publisher_for(self.followed_filter.parent, self.profile_key)
                              and (self.following_preset or shared_preset.cached_preset()))
-                output, priced = compile_filter(self.snapshot, {**self.profile, "rules": following["rules"] if following else rules}, utc_now())
+                output = shared_preset.compiled_filter(following, self.profile_key) if following else None
+                priced = bool(output)
+                if output is None:
+                    output, priced = compile_filter(self.snapshot, {**self.profile, "rules": following["rules"] if following else rules}, utc_now())
             except (ValueError, ArithmeticError) as exc:
                 error.set(str(exc))
                 return
@@ -1809,7 +1822,7 @@ class MarketHelper:
         floor = self.rules.get("pickup_floor")
         if floor:
             detail += f"  |  Floor {floor}"
-            if fresh_value_snapshot(self.snapshot, utc_now(), self.rules, self.game):
+            if fresh_value_snapshot(self.snapshot, self.filter_price_time(), self.rules, self.game):
                 quote = pickup_floor_chaos(floor, self.snapshot.get("raw_prices", self.snapshot["prices"]))
                 if quote is not None:
                     detail += f" ≈ {quote:.4g}c"
@@ -1875,7 +1888,7 @@ class MarketHelper:
             self.pending_rebuild = self.rebuild_worker.submit(
                 lambda: poe1.publish(game_filter_directory(poe1.PROFILE), refresh=True))
         else:
-            self.pending = (self.snapshot["updated"], utc_now())
+            self.pending = (self.local_snapshot["updated"], utc_now())
             self.refresh_launcher = self.rebuild_worker.submit(self.start_refresh)
 
     @staticmethod
@@ -1891,6 +1904,8 @@ class MarketHelper:
             self.reload_status.set("Select Evi Market Adaptive in PoE 1 and reload after changes.")
         elif SELECTION.is_file():
             self.reload_status.set("Evi Market Adaptive is ready to select in PoE 2. It will be selected automatically when PoE closes.")
+        elif self.followed_filter and filter_load_mismatch(self.followed_filter.parent):
+            self.reload_status.set("PoE has not confirmed Evi Market Adaptive. Use Reload Filter in the game options to check for an error.")
         elif self.auto_reload.get():
             self.reload_status.set(read_json(STATUS).get("message", "Waiting for the reload helper."))
         else:
@@ -1911,15 +1926,15 @@ class MarketHelper:
             self.copied_items.clear()
             self.row_quotes.clear()
             self.status.set(f"Loaded saved settings for {self.profile_key}.")
-        elif snapshot.get("updated") != self.snapshot.get("updated"):
+        elif snapshot.get("updated") != self.local_snapshot.get("updated"):
             self.row_quotes.clear()
-        elif snapshot.get("settings_revision") == self.snapshot.get("settings_revision"):
+        elif snapshot.get("settings_revision") == self.local_snapshot.get("settings_revision"):
             if self.sync_effective_rules():
                 self.redraw()
                 self.load_item(self.current_item, keep_draft=False)
                 self.update_market_status()
             return
-        self.snapshot = snapshot
+        self.local_snapshot = snapshot
         changed_rules = self.sync_effective_rules()
         self.redraw()
         if changed_rules:
