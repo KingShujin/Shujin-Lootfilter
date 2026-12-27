@@ -1,0 +1,363 @@
+"""Apply updated Evi Market Adaptive rules after a completed PoE 2 hideout arrival."""
+
+import argparse
+import ctypes as ct
+from ctypes import wintypes as wt
+from dataclasses import dataclass
+import hashlib
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+import re
+import time
+
+from market_currency_settings import STATE_DIR, atomic_write
+
+PREFERENCES = STATE_DIR / "reload-settings.json"
+STATUS = STATE_DIR / "reload-status.json"
+TASK_NAME = "Evi Market Adaptive - Reload in Hideout"
+FILTER_NAME = "Evi Market Adaptive.filter"
+CLIENT_LINE = re.compile(r"^\S+ \S+ (\d+) \S+ \[(?:DEBUG|INFO|WARN|ERROR) Client (\d+)\] (.*)$")
+AREA = re.compile(r'^Generating level \d+ area "([^"]+)"')
+LOGIN_OR_TRAVEL = ("Connecting to instance server", "Got Instance Details from login server",
+                   "Abnormal disconnect", "Logout", "[LOGIN]", "Disconnected from")
+MIN_ARRIVAL_AGE = 175
+CHAT_KEYS = {0x0D, 0x6F, 0xBF}
+ESCAPE = 0x1B
+MAX_READ = 128 * 1024
+CLIENTS = {"pathofexile.exe", "pathofexilesteam.exe", "pathofexile_x64.exe",
+           "pathofexile_x64steam.exe", "pathofexileegs.exe", "pathofexile_x64egs.exe"}
+
+
+@dataclass
+class Arrival:
+    pid: int = 0
+    area: str = ""
+    completed: int = 0
+    started: int = 0
+
+    def ingest(self, lines):
+        for line in lines:
+            match = CLIENT_LINE.match(line)
+            if not match:
+                continue
+            tick, pid, text = match.groups()
+            # Chat lines and notifications cannot masquerade as zone lifecycle messages.
+            if text.startswith(LOGIN_OR_TRAVEL):
+                if int(pid) == self.pid:
+                    self.area, self.completed = "", 0
+            elif area := AREA.match(text):
+                self.pid, self.area, self.completed, self.started = int(pid), area[1], 0, int(tick)
+            elif int(pid) == self.pid and text.startswith("[LOADING SCREEN] (") and "Duration =" in text:
+                if self.area.startswith("Hideout"):
+                    self.completed = int(tick)
+
+    def safe(self, pid, now, watch_started, chat_tick):
+        return (bool(self.completed) and self.pid == pid and self.area.startswith("Hideout")
+                and MIN_ARRIVAL_AGE <= elapsed(now, self.completed) < 0x80000000
+                and elapsed(now, watch_started) >= elapsed(now, self.completed)
+                and (chat_tick is None or elapsed(now, chat_tick) > elapsed(now, self.started)))
+
+
+def elapsed(now, before):
+    return (now - before) & 0xffffffff
+
+
+class LogTail:
+    def __init__(self, path):
+        self.path, self.offset, self.identity, self.pending = path, None, None, b""
+        self.arrival = Arrival()
+
+    def read(self):
+        with self.path.open("rb") as stream:
+            stat = self.path.stat()
+            identity = (stat.st_ino, stat.st_ctime_ns)
+            if (self.offset is None or stat.st_size < self.offset
+                    or identity != self.identity or stat.st_size - self.offset > MAX_READ):
+                self.arrival, self.pending = Arrival(), b""
+                self.offset = max(0, stat.st_size - MAX_READ)
+            self.identity = identity
+            stream.seek(self.offset)
+            chunk = stream.read(MAX_READ)
+            self.offset = stream.tell()
+        *lines, self.pending = (self.pending + chunk).split(b"\n")
+        self.pending = self.pending[-8192:]
+        self.arrival.ingest(line.decode("utf-8", "replace").rstrip("\r") for line in lines)
+        return self.arrival
+
+
+class KeyboardEvent(ct.Structure):
+    _fields_ = [("vk", wt.DWORD), ("scan", wt.DWORD), ("flags", wt.DWORD),
+                ("tick", wt.DWORD), ("extra", ct.c_size_t)]
+
+
+HookCallback = ct.WINFUNCTYPE(ct.c_ssize_t, ct.c_int, wt.WPARAM, wt.LPARAM)
+RELOAD_INPUT_TAG = 0x455649
+
+
+class KeyboardInput(ct.Structure):
+    _fields_ = [("vk", wt.WORD), ("scan", wt.WORD), ("flags", wt.DWORD),
+                ("time", wt.DWORD), ("extra", ct.c_size_t)]
+
+
+class MouseInput(ct.Structure):
+    _fields_ = [("x", wt.LONG), ("y", wt.LONG), ("data", wt.DWORD),
+                ("flags", wt.DWORD), ("time", wt.DWORD), ("extra", ct.c_size_t)]
+
+
+class InputUnion(ct.Union):
+    _fields_ = [("keyboard", KeyboardInput), ("mouse", MouseInput)]
+
+
+class Input(ct.Structure):
+    _fields_ = [("type", wt.DWORD), ("payload", InputUnion)]
+
+
+def key(vk=0, char=0, up=False):
+    flags = (4 if char else 0) | (2 if up else 0)
+    return Input(1, InputUnion(keyboard=KeyboardInput(vk, char, flags, 0, RELOAD_INPUT_TAG)))
+
+
+class Windows:
+    def __init__(self):
+        self.user = ct.WinDLL("user32", use_last_error=True)
+        self.kernel = ct.WinDLL("kernel32", use_last_error=True)
+        self.user.GetForegroundWindow.restype = wt.HWND
+        self.user.GetWindowThreadProcessId.argtypes = [wt.HWND, ct.POINTER(wt.DWORD)]
+        self.user.PeekMessageW.argtypes = [ct.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT]
+        self.user.SetWindowsHookExW.argtypes = [ct.c_int, HookCallback, wt.HINSTANCE, wt.DWORD]
+        self.user.SetWindowsHookExW.restype = wt.HHOOK
+        self.user.UnhookWindowsHookEx.argtypes = [wt.HHOOK]
+        self.user.MsgWaitForMultipleObjectsEx.argtypes = [
+            wt.DWORD, ct.c_void_p, wt.DWORD, wt.DWORD, wt.DWORD]
+        self.user.CallNextHookEx.argtypes = [wt.HHOOK, ct.c_int, wt.WPARAM, wt.LPARAM]
+        self.user.CallNextHookEx.restype = ct.c_ssize_t
+        self.kernel.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+        self.kernel.GetModuleHandleW.restype = wt.HINSTANCE
+        self.user.SendInput.argtypes = [wt.UINT, ct.POINTER(Input), ct.c_int]
+        self.kernel.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        self.kernel.OpenProcess.restype = wt.HANDLE
+        self.kernel.QueryFullProcessImageNameW.argtypes = [
+            wt.HANDLE, wt.DWORD, wt.LPWSTR, ct.POINTER(wt.DWORD)]
+        self.kernel.CloseHandle.argtypes = [wt.HANDLE]
+        self.kernel.GetTickCount.restype = wt.DWORD
+        self.game_pid = 0
+        self.chat_tick = None
+        self.callback = HookCallback(self.on_key)
+        self.hook = None
+
+    def configure_chat_guard(self, enabled):
+        if enabled and not self.hook:
+            self.hook = self.user.SetWindowsHookExW(
+                13, self.callback, self.kernel.GetModuleHandleW(None), 0)
+            if not self.hook:
+                raise OSError(ct.get_last_error(), "Unable to monitor the game's chat-opening keys")
+            return True
+        if not enabled and self.hook:
+            self.user.UnhookWindowsHookEx(self.hook)
+            self.hook = None
+            self.chat_tick = None
+        return False
+
+    def on_key(self, code, message, event):
+        if code == 0 and message in (0x0100, 0x0104):
+            key_event = ct.cast(event, ct.POINTER(KeyboardEvent)).contents
+            # Track only the game's chat and cancel gestures. Never retain keystrokes or text.
+            if ((key_event.vk in CHAT_KEYS or key_event.vk == ESCAPE)
+                    and key_event.extra != RELOAD_INPUT_TAG and self.game_pid
+                    and self.foreground()[1] == self.game_pid):
+                self.chat_tick = None if key_event.vk == ESCAPE else key_event.tick
+        return self.user.CallNextHookEx(None, code, message, event)
+
+    def pump_messages(self):
+        message = wt.MSG()
+        while self.user.PeekMessageW(ct.byref(message), None, 0, 0, 1):
+            self.user.TranslateMessage(ct.byref(message))
+            self.user.DispatchMessageW(ct.byref(message))
+
+    def wait(self, seconds):
+        # A sleeping low-level hook thread delays normal keyboard events.
+        deadline = time.monotonic() + seconds
+        while (remaining := deadline - time.monotonic()) > 0:
+            timeout = max(1, int(remaining * 1000))
+            self.user.MsgWaitForMultipleObjectsEx(0, None, timeout, 0x04ff, 0x0004)
+            self.pump_messages()
+
+    def foreground(self):
+        handle = self.user.GetForegroundWindow()
+        pid = wt.DWORD()
+        if handle:
+            self.user.GetWindowThreadProcessId(handle, ct.byref(pid))
+        return handle, pid.value
+
+    def image(self, pid):
+        handle = self.kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        try:
+            size = wt.DWORD(32768)
+            buffer = ct.create_unicode_buffer(size.value)
+            if self.kernel.QueryFullProcessImageNameW(handle, 0, buffer, ct.byref(size)):
+                return Path(buffer.value)
+        finally:
+            self.kernel.CloseHandle(handle)
+        return None
+
+    def modifiers_down(self):
+        return any(self.user.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92))
+
+    def reload(self, expected, safe_to_start):
+        # Recheck the area, focus, and chat shortcut immediately before opening chat.
+        if not safe_to_start():
+            return False
+        command = [key(13), key(13, up=True)]
+        for char in "/reloaditemfilter":
+            command.extend((key(char=ord(char)), key(char=ord(char), up=True)))
+        command.extend((key(13), key(13, up=True)))
+        batch = (Input * len(command))(*command)
+        if self.foreground() != expected:
+            return False
+        return self.user.SendInput(len(batch), batch, ct.sizeof(Input)) == len(batch)
+
+
+def filter_signature(path):
+    rules = [line for line in path.read_bytes().splitlines()
+             if line.strip() and not line.lstrip().startswith(b"#")]
+    return hashlib.sha256(b"\n".join(rules)).hexdigest()
+
+
+def filter_selected(directory):
+    config = directory / "poe2_production_Config.ini"
+    expected = FILTER_NAME.encode().lower()
+    return any(line.partition(b"=")[0].strip().lower() == b"item_filter"
+               and line.partition(b"=")[2].strip().lower() == expected
+               for line in config.read_bytes().splitlines())
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+
+
+def watch(directory, client_log):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
+                        handlers=[RotatingFileHandler(STATE_DIR / "reload.log",
+                                                      maxBytes=65536, backupCount=1)])
+    system = Windows()
+    watch_started = system.kernel.GetTickCount()
+    tail = LogTail(client_log)
+    filter_file = directory / FILTER_NAME
+    signature, stat_key = None, None
+    last_sent = read_json(STATUS).get("signature")
+    attempted = None
+    last_status = None
+
+    def status(message):
+        nonlocal last_status
+        current = (message, last_sent)
+        if current != last_status:
+            atomic_write(STATUS, json.dumps({"message": message, "signature": last_sent}))
+            logging.info(message)
+            last_status = current
+
+    while True:
+        try:
+            system.pump_messages()
+            arrival = tail.read()
+            prefs = read_json(PREFERENCES)
+            enabled = prefs.get("enabled") is True
+            if system.configure_chat_guard(enabled):
+                watch_started = system.kernel.GetTickCount()
+            system.game_pid = arrival.pid if enabled else 0
+            if not enabled:
+                status("Automatic reload is off.")
+            elif not filter_selected(directory):
+                status("Select Evi Market Adaptive in PoE 2 to enable automatic reload.")
+            else:
+                stamp = filter_file.stat()
+                new_key = (stamp.st_mtime_ns, stamp.st_size)
+                if new_key != stat_key:
+                    signature, stat_key = filter_signature(filter_file), new_key
+                if signature == last_sent:
+                    status("Reload command sent. Waiting for the next filter change.")
+                else:
+                    foreground = system.foreground()
+                    pid = foreground[1]
+                    now = system.kernel.GetTickCount()
+                    if not arrival.safe(pid, now, watch_started, system.chat_tick):
+                        status("Filter ready. Waiting for a foreground hideout with chat clear.")
+                    elif (pid, arrival.completed, signature) != attempted:
+                        exe = system.image(pid)
+                        if exe and exe.name.casefold() in CLIENTS and exe.parent == client_log.parent.parent:
+                            def still_safe():
+                                system.pump_messages()
+                                newest = tail.read()
+                                now = system.kernel.GetTickCount()
+                                return (newest.safe(pid, now, watch_started, system.chat_tick)
+                                        and not system.modifiers_down()
+                                        and system.foreground() == foreground)
+
+                            if still_safe():
+                                attempted = (pid, arrival.completed, signature)
+                                if system.reload(foreground, still_safe):
+                                    last_sent = signature
+                                    status("Reload command sent. Waiting for the next filter change.")
+                                else:
+                                    status("Reload could not be sent. Waiting for another hideout arrival or filter update.")
+        except OSError:
+            status("Waiting for the PoE 2 client log, filter, and settings.")
+        system.wait(0.12)
+
+
+def apply_confirmed(directory, client_log):
+    """Apply once in a hideout after the operator has confirmed chat is clear."""
+    system = Windows()
+    expected = system.foreground()
+    _, pid = expected
+    executable = system.image(pid) if pid else None
+    if (not executable or executable.name.casefold() not in CLIENTS
+            or executable.parent != client_log.parent.parent or not filter_selected(directory)):
+        return False
+    tail = LogTail(client_log)
+    system.configure_chat_guard(True)
+    system.game_pid = pid
+    try:
+        def ready():
+            system.pump_messages()
+            area = tail.read()
+            now = system.kernel.GetTickCount()
+            return (area.safe(pid, now, area.completed, system.chat_tick)
+                    and system.foreground() == expected and not system.modifiers_down())
+
+        signature = filter_signature(directory / FILTER_NAME)
+        if not system.reload(expected, ready):
+            return False
+        atomic_write(STATUS, json.dumps({
+            "message": "Reload command sent. Waiting for the next filter change.",
+            "signature": signature,
+        }))
+        return True
+    finally:
+        system.configure_chat_guard(False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--client-log", type=Path, required=True)
+    parser.add_argument("--apply-confirmed", action="store_true",
+                        help="Apply once in a hideout after confirming that the foreground game's chat is clear")
+    args = parser.parse_args()
+    paths = args.directory.resolve(), args.client_log.resolve()
+    if args.apply_confirmed:
+        return 0 if apply_confirmed(*paths) else 1
+    watch(*paths)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

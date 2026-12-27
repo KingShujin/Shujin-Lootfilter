@@ -1,0 +1,48 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$ReleaseDirectory)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Update-EviMarket.ps1')
+$root = (Resolve-Path -LiteralPath $ReleaseDirectory).Path
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('shujin-update-test-' + [Guid]::NewGuid().ToString('N'))
+$null = New-Item -Path $temp -ItemType Directory
+
+function Assert-Rejected([scriptblock]$Operation) {
+    try { & $Operation } catch { return }
+    throw 'An invalid update was accepted.'
+}
+
+try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = Join-Path $root 'evi-market-update.zip'
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $reader = [IO.StreamReader]::new($archive.GetEntry('release-channel.json').Open())
+        try { $channel = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $archive.Dispose() }
+    $manifest = Join-Path $root 'evi-market-update.json'
+    $signature = Join-Path $root 'evi-market-update.sig'
+    Assert-EviSignature $manifest $signature $channel.publicKey
+    $meta = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+    if ($meta.sha256 -ne (Get-FileHash -LiteralPath $zip).Hash -or $meta.repository -ne $channel.repository) { throw 'Archive mismatch.' }
+    Expand-EviUpdate $zip $temp $channel.version $channel
+    $invalid = Join-Path $temp 'bad.json'
+    [IO.File]::WriteAllText($invalid, '{"version":"v1.0.1"}')
+    Assert-Rejected { Assert-EviSignature $invalid $signature $channel.publicKey }
+    if ((Release-Version v1.10.0) -le (Release-Version v1.9.0)) { throw 'Version ordering failed.' }
+    Assert-Rejected { Release-Version v1.0.1-beta }
+    $traversal = Join-Path $temp 'traversal.zip'
+    $archive = [IO.Compression.ZipFile]::Open($traversal, [IO.Compression.ZipArchiveMode]::Create)
+    try { $null = $archive.CreateEntry('../escape.py') } finally { $archive.Dispose() }
+    Assert-Rejected { Expand-EviUpdate $traversal $temp $channel.version $channel }
+    $installer = Join-Path $temp 'Installer'
+    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $root "Shujin-Lootfilter-$($channel.version)-win.zip"), $installer)
+    & (Join-Path $installer 'runtime\python.exe') (Join-Path $temp 'evi_market_helper.py') --smoke-test
+    if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime smoke test failed.' }
+    Write-Host 'Verified signed assets, tamper rejection, version ordering, unsafe ZIP rejection, and boot with bundled Python.'
+} finally {
+    if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($temp)).TrimEnd('\') -ieq [IO.Path]::GetTempPath().TrimEnd('\') -and
+        [IO.Path]::GetFileName($temp) -match '^shujin-update-test-[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

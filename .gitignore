@@ -1,0 +1,7 @@
+__pycache__/
+builds/
+*.exe
+*.zip
+*.sig
+*.dpapi
+release-channel.json
