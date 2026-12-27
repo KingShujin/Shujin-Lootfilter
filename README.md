@@ -17,7 +17,7 @@ Run **Shujin-Lootfilter-Setup.exe** to install. If Shujin Lootfilter is already 
 1. **Install.** Run **Shujin-Lootfilter-Setup.exe** and select your PoE 2 client log if prompted. The installer includes its own Python runtime.
 2. **Select the filter.** In PoE 2, go to **Options → Game → Item Filter** and choose **Evi Market Adaptive**. Starting in v1.0.8, this follows the published preset using your league's prices.
 3. **Open the app.** Double-click the Shujin icon in the Windows notification area, or launch **Shujin Lootfilter** from Start.
-4. **Software updates.** Install v1.0.5 or later once to enable public updates. The tray offers new stable releases for download. Starting with v1.0.9, approved updates wait for PoE to close, preserve unfinished settings edits, and reopen the updated app.
+4. **Software updates.** Install v1.0.5 or later once to enable public updates. The tray offers new stable releases for download. Starting with v1.0.10, PoE can stay open during updates. Shujin waits for unfinished settings edits and reopens after updating.
 
 ## Which button should I use?
 

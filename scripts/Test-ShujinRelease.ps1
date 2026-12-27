@@ -12,6 +12,73 @@ function Assert-Rejected([scriptblock]$Operation) {
     throw 'An invalid update was accepted.'
 }
 
+function Test-UpdateWithGameOpen {
+    $previousLocalAppData = $env:LOCALAPPDATA
+    $fixture = Join-Path $temp 'GameOpenUpdate'
+    $env:LOCALAPPDATA = $fixture
+    try {
+        $state = Join-Path $fixture 'EviMarketFilter'
+        $app = (New-Item -ItemType Directory -Path (Join-Path $state 'App') -Force).FullName
+        Copy-Item -LiteralPath (Join-Path $installer 'runtime') -Destination (Join-Path $state 'Runtime') -Recurse
+        $old = @{version='v0.0.0';repository=$channel.repository;publicKey=$channel.publicKey}
+        $old | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $app 'release-channel.json') -Encoding Ascii
+        [IO.File]::WriteAllText((Join-Path $state 'approved-release.txt'), $channel.version)
+        $assetNames = @('shujin-update.json','shujin-update.sig','shujin-update.zip')
+        $release = @{
+            tag_name=$channel.version
+            draft=$false
+            prerelease=$false
+            assets=@(foreach ($name in $assetNames) {
+                @{name=$name;size=(Get-Item -LiteralPath (Join-Path $root $name)).Length}
+            })
+        }
+        $release | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $state 'fixture-release.json') -Encoding Ascii
+        foreach ($name in $assetNames) { Copy-Item -LiteralPath (Join-Path $root $name) -Destination $state }
+        # Double the Windows tasks, leaving production download validation, staging and
+        # the packaged app's startup check intact.
+        @'
+function Get-Process([string]$Name) {
+    if ($Name -like 'PathOfExile*') { return @{ProcessName='PathOfExileSteam';Id=19001} }
+    throw "Unexpected process query in the update fixture: $Name"
+}
+function Get-ScheduledTask([string]$TaskName) { return @{State='Running'} }
+function Stop-EviMarketTasks([string[]]$TaskNames) { $script:watchersStarted = $false }
+function Start-ScheduledTask([string]$TaskName) {
+    $script:watchersStarted = $true
+    Add-Content -LiteralPath (Join-Path $state 'fixture-restarted.txt') -Value $TaskName
+}
+function Get-EviMarketProcess([string[]]$Entry, [string[]]$AppDirectories) {
+    if ($script:watchersStarted -and $Entry.Count -eq 2) {
+        foreach ($scriptName in $Entry) { [pscustomobject]@{CommandLine='"' + (Join-Path $AppDirectories[0] $scriptName) + '"'} }
+    }
+}
+'@ | Set-Content -LiteralPath (Join-Path $app 'Restart-EviMarket.ps1') -Encoding Ascii
+        $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Update-EviMarket.ps1') -Raw
+        $source = $source.Replace('Read-GitHubStableRelease $channel.repository',
+            "(Get-Content -LiteralPath (Join-Path " + '$state' + " 'fixture-release.json') -Raw | ConvertFrom-Json)")
+        $source = $source.Replace('Receive-GitHubReleaseFile $uri $stream $asset.size',
+            '& { $bytes = [IO.File]::ReadAllBytes((Join-Path $state $name)); $stream.Write($bytes, 0, $bytes.Length); $bytes.Length }')
+        $worker = Join-Path $state 'Update-EviMarket.ps1'
+        [IO.File]::WriteAllText($worker, $source)
+        & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $worker
+        if ($LASTEXITCODE) {
+            $log = Get-Content -LiteralPath (Join-Path $state 'app-update.log') -ErrorAction SilentlyContinue
+            throw "Update fixture failed. $log"
+        }
+        $status = Get-Content -LiteralPath (Join-Path $state 'software-update.json') -Raw | ConvertFrom-Json
+        if ($status.mode -ne 'current' -or $status.version -ne $channel.version) {
+            throw 'The approved update stalled when PoE was running.'
+        }
+        $restarted = Get-Content -LiteralPath (Join-Path $state 'fixture-restarted.txt')
+        if ($restarted -notcontains 'Shujin Lootfilter - System Tray' -or
+            $restarted -notcontains 'Evi Market Adaptive - Reload in Hideout') {
+            throw 'The update did not restore the Shujin tray and reload watcher.'
+        }
+    } finally {
+        $env:LOCALAPPDATA = $previousLocalAppData
+    }
+}
+
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $root 'shujin-update.zip'
@@ -171,7 +238,8 @@ root.mainloop()
         $env:LOCALAPPDATA = $oldLocalAppData
     }
     & (Join-Path $PSScriptRoot 'Test-ShujinTray.ps1') -App $temp -Python (Join-Path $installer 'runtime\pythonw.exe')
-    Write-Host 'Verified installer options, bundled runtime, signed assets, version ordering, and unsafe ZIP rejection.'
+    Test-UpdateWithGameOpen
+    Write-Host 'Verified installer options, signed assets, safe window handoff, and updating while PoE is open.'
 } finally {
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($temp)).TrimEnd('\') -ieq [IO.Path]::GetTempPath().TrimEnd('\') -and
         [IO.Path]::GetFileName($temp) -match '^shujin-update-test-[a-f0-9]{32}$') {

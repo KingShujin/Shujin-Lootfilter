@@ -10,10 +10,6 @@ function Release-Version([string]$Tag) {
     return [version]$Tag.Substring(1)
 }
 
-function Test-EviGameOpen {
-    return [bool](Get-Process -Name 'PathOfExile*' -ErrorAction SilentlyContinue)
-}
-
 function Expand-EviUpdate([string]$Zip, [string]$Target, [string]$Tag, $Channel) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
@@ -219,7 +215,6 @@ try {
         return
     }
     Write-UpdateStatus $notification 'queued' $tag
-    if (Test-EviGameOpen) { return }
     $settingsWindows = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app))
     if ($settingsWindows.Count -gt 1 -or ($settingsWindows.Count -eq 1 -and
         -not (Test-UpdateWindowReady $windowReport $settingsWindows[0].ProcessId $tag))) { return }
@@ -254,10 +249,6 @@ try {
         throw 'The update did not pass its startup check before the deadline.'
     }
     if ($probe.ExitCode -ne 0) { throw 'The update failed its startup check.' }
-    if (Test-EviGameOpen) {
-        Write-UpdateStatus $notification 'queued' $tag
-        return
-    }
     $settingsWindows = @(Get-EviMarketProcess -Entry @('evi_market_helper.py') -AppDirectories @($app))
     if ($settingsWindows.Count -gt 1 -or ($settingsWindows.Count -eq 1 -and
         (-not (Test-UpdateWindowReady $windowReport $settingsWindows[0].ProcessId $tag) -or
@@ -266,10 +257,6 @@ try {
         return
     }
     $reopen = $settingsWindows.Count -eq 1
-    if (Test-EviGameOpen) {
-        Write-UpdateStatus $notification 'queued' $tag
-        return
-    }
     if (Test-Path -LiteralPath $backup) {
         [IO.Directory]::Move($backup, (Join-Path $stage 'Previous'))
     }
@@ -310,6 +297,6 @@ try {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
     if ($reopen -and (Test-Path -LiteralPath (Join-Path $app 'evi_market_helper.py') -PathType Leaf)) {
-        Start-EviMarketSettings -Python $python -App $app
+        Start-EviMarketSettings -Python $python -App $app -Mode '--minimized'
     }
 }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -19,19 +18,6 @@ internal sealed class ShujinReleaseMenu : IDisposable
     private string offeredVersion, updateMode;
     private bool updateBalloon;
     private DateTime lastResume = DateTime.MinValue;
-
-    private static bool GameOpen()
-    {
-        foreach (var process in Process.GetProcesses())
-        {
-            using (process)
-            {
-                if (process.ProcessName.StartsWith("PathOfExile", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-        }
-        return false;
-    }
 
     internal ShujinReleaseMenu(ContextMenuStrip menu, NotifyIcon icon, Action openApp)
     {
@@ -84,8 +70,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
         if (mode == "queued" && DateTime.UtcNow.Subtract(lastResume).TotalSeconds >= 60)
         {
             lastResume = DateTime.UtcNow;
-            if (!GameOpen())
-                StartCheck(false);
+            StartCheck(false);
         }
         if (!offer || mode == "failed" || version == offeredVersion)
             return;
@@ -157,7 +142,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
         }
         if (mode == "queued" || mode == "downloading")
         {
-            MessageBox.Show("Your update will install after PoE closes. Save or close any open filter settings first.", Product);
+            MessageBox.Show("PoE can stay open. If filter settings are open, save or close them so the update can continue.", Product);
             return;
         }
         if ((mode != "available" && mode != "failed") || !status.TryGetValue("version", out version) || !Version.IsMatch(version))
@@ -165,7 +150,7 @@ internal sealed class ShujinReleaseMenu : IDisposable
             StartCheck(true);
             return;
         }
-        if (MessageBox.Show("Download Shujin Lootfilter " + version + "? After PoE closes, the installer can restart Shujin if there are no unsaved changes.",
+        if (MessageBox.Show("Download Shujin Lootfilter " + version + "? Shujin will restart when your settings are saved. PoE can stay open.",
                             Product, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         try

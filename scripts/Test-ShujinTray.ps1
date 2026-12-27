@@ -74,6 +74,16 @@ try {
             $poll.Invoke($releaseMenu, @())
             $poll.Invoke($releaseMenu, @())
             if ($script:reopenCount -ne 1) { throw 'The tray did not reopen the updated app exactly once.' }
+            $installedApp = (New-Item -ItemType Directory -Path (Join-Path $state 'App')).FullName
+            $activeUpdater = Join-Path $state 'Update-EviMarket.ps1'
+            [IO.File]::WriteAllText($activeUpdater, '# previous updater')
+            [IO.File]::WriteAllText((Join-Path $installedApp 'Update-EviMarket.ps1'), '# new updater')
+            $background = $identity.GetType('ShujinBackgroundUpdate', $true)
+            $promote = $background.GetMethod('RefreshUpdaterScript', [Reflection.BindingFlags]'Static,NonPublic')
+            $promote.Invoke($null, @())
+            if ([IO.File]::ReadAllText($activeUpdater) -ne '# new updater') {
+                throw 'The tray left the prior updater in place after the app update.'
+            }
         }
         $shujin = Join-Path $game 'Shujin.filter'
         if (Test-Path -LiteralPath $shujin) {

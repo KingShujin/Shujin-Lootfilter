@@ -1904,6 +1904,8 @@ def open_settings_app(smoke, lease=None):
     root = tk.Tk()
     if smoke:
         root.withdraw()
+    elif "--minimized" in sys.argv:
+        root.iconify()
     try:
         helper = MarketHelper(root, poe1.PROFILE if "--poe1" in sys.argv else "PoE 2")
         if lease:

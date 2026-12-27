@@ -71,7 +71,7 @@ internal sealed class LootfilterTray : ApplicationContext
         };
         icon.DoubleClick += (sender, args) => OpenSettings(false);
         if (File.Exists(Path.Combine(app, "release-channel.json")))
-            releases = new ShujinReleaseMenu(menu, icon, () => OpenSettings(false));
+            releases = new ShujinReleaseMenu(menu, icon, () => OpenSettings(false, true));
     }
 
     private static string Quote(string argument)
@@ -92,11 +92,12 @@ internal sealed class LootfilterTray : ApplicationContext
         });
     }
 
-    private void OpenSettings(bool settings)
+    private void OpenSettings(bool settings, bool minimized = false)
     {
         try
         {
-            using (StartPython("evi_market_helper.py", settings ? " --settings" : ""))
+            var arguments = settings ? " --settings" : minimized ? " --minimized" : "";
+            using (StartPython("evi_market_helper.py", arguments))
             {
             }
         }
