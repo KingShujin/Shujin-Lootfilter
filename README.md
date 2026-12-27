@@ -6,15 +6,15 @@
 
 A market-aware Windows loot filter for Path of Exile. Set what you want to pick up, keep league prices current, and save filter setups you can restore or share.
 
-**[Download Windows installer](https://github.com/KingShujin/Shujin-Lootfilter/releases/download/v1.0.5/Shujin-Lootfilter-v1.0.5-win.zip)** · **[Quick start](#quick-start)** · **[Filter guide](market-filter.md)** · **[Get help](https://github.com/KingShujin/Shujin-Lootfilter/issues)**
+**[Download Windows installer](https://github.com/KingShujin/Shujin-Lootfilter/releases/latest/download/Shujin-Lootfilter-Setup.exe)** · **[Quick start](#quick-start)** · **[Filter guide](market-filter.md)** · **[Get help](https://github.com/KingShujin/Shujin-Lootfilter/issues)**
 
 ## Download for Windows
 
-Use **Download Windows installer** above, then extract the ZIP and run **Install.cmd**. Installed copies download signed app updates through the tray.
+Run **Shujin-Lootfilter-Setup.exe** to install. If Shujin Lootfilter is already installed, setup offers **Update** or **Remove**. Removing the app keeps your filter settings and backups.
 
 ## Quick start
 
-1. **Install.** Extract the entire Windows ZIP. Run **Install.cmd** and select your PoE 2 client log if prompted. The installer includes its own Python runtime.
+1. **Install.** Run **Shujin-Lootfilter-Setup.exe** and select your PoE 2 client log if prompted. The installer includes its own Python runtime.
 2. **Select the filter.** In PoE 2, go to **Options → Game → Item Filter** and choose **Shujin**. **Evi Market Adaptive** is a synced copy for existing installs.
 3. **Open the app.** Double-click the Shujin icon in the Windows notification area, or launch **Shujin Lootfilter** from Start.
 4. **Software updates.** Install v1.0.5 or later once to enable public updates. The tray offers new stable releases for download. Approved updates install when PoE and the app window are closed.

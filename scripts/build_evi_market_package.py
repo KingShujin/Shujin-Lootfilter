@@ -4,6 +4,7 @@ import argparse
 import json
 import pathlib
 import re
+import shutil
 import sys
 import subprocess
 from tempfile import TemporaryDirectory
@@ -81,6 +82,27 @@ def build_tray(output):
                     str(SOURCE / "ShujinReleaseMenu.cs")], check=True)
 
 
+def build_setup(package, version, scratch):
+    compiler = pathlib.Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+    assembly = scratch / "SetupVersion.cs"
+    assembly.write_text(
+        f'[assembly: System.Reflection.AssemblyVersion("{version[1:]}.0")]',
+        encoding="ascii",
+    )
+    output = package.parent / "Shujin-Lootfilter-Setup.exe"
+    temporary = scratch / output.name
+    subprocess.run([
+        str(compiler), "/nologo", "/optimize+", "/target:winexe", f"/out:{temporary}",
+        "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
+        "/reference:System.Web.Extensions.dll", "/reference:System.IO.Compression.FileSystem.dll",
+        f"/win32icon:{SOURCE / 'shujin_lootfilter.ico'}",
+        f"/resource:{package},ShujinInstaller.zip", str(SOURCE / "ShujinSetup.cs"), str(assembly),
+    ], check=True)
+    staged = output.with_suffix(".exe.tmp")
+    shutil.copyfile(temporary, staged)
+    staged.replace(output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=pathlib.Path)
@@ -109,12 +131,14 @@ def main():
             archive.writestr("README.md", README)
             for name, source in files.items():
                 archive.write(source, "app/" + name)
+            archive.write(SOURCE / "Uninstall-Shujin.ps1", "app/Uninstall-Shujin.ps1")
             if release is not None:
                 archive.writestr("app/release-channel.json", release)
             for item in runtime_files(runtime):
                 archive.write(item, "runtime/" + item.relative_to(runtime).as_posix())
         temporary.replace(output)
         if release is not None:
+            build_setup(output, channel["version"], pathlib.Path(scratch))
             update = output.parent / "shujin-update.zip"
             with zipfile.ZipFile(update.with_suffix(".tmp"), "w", zipfile.ZIP_DEFLATED) as archive:
                 for name, source in files.items():

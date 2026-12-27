@@ -34,6 +34,10 @@ if (-not $ClientLog) {
     $game = Get-Process -Name 'PathOfExileSteam','PathOfExile','PathOfExile_x64','PathOfExile_x64Steam','PathOfExileEGS' -ErrorAction SilentlyContinue |
         Where-Object { $_.MainWindowTitle -eq 'Path of Exile 2' -and $_.Path } | Select-Object -First 1
     if ($game) { $ClientLog = Join-Path (Split-Path -Parent $game.Path) 'logs\Client.txt' }
+    if (-not $ClientLog) {
+        $previous = Get-ScheduledTask -TaskName $reloadName -ErrorAction SilentlyContinue
+        if ($previous.Actions.Arguments -match '--client-log "(?<log>[^"]+)"') { $ClientLog = $Matches.log }
+    }
 }
 if (-not $ClientLog -or -not (Test-Path -LiteralPath $ClientLog -PathType Leaf)) {
     Add-Type -AssemblyName System.Windows.Forms
@@ -167,6 +171,26 @@ Register-LocalTask $tooltipName 'evi_price_tooltip.py' ('--client-log "' + $Clie
 Start-ScheduledTask -TaskName $tooltipName
 if (-not $WatcherOnly) {
     & (Join-Path $app 'Register-ShujinTray.ps1') -Python $python -GameDirectory $GameDirectory -League $League
+    $removal = Join-Path $PSScriptRoot 'Uninstall-Shujin.ps1'
+    if (Test-Path -LiteralPath $removal -PathType Leaf) {
+        $installedRemoval = Join-Path $state 'Uninstall-Shujin.ps1'
+        Copy-Item -LiteralPath $removal -Destination $installedRemoval -Force
+        $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShujinLootfilter'
+        $null = New-Item -Path $registry -Force
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $values = @{
+            DisplayName='Shujin Lootfilter'
+            Publisher='KingShujin'
+            DisplayIcon=(Join-Path $app 'shujin_lootfilter.ico')
+            UninstallString='"' + $powershell + '" -NoProfile -STA -ExecutionPolicy Bypass -File "' + $installedRemoval + '" -ConfirmRemoval'
+            NoModify=1
+            NoRepair=1
+        }
+        if (Test-Path -LiteralPath $sourceChannel -PathType Leaf) {
+            $values.DisplayVersion = (Get-Content -LiteralPath $sourceChannel -Raw | ConvertFrom-Json).version.TrimStart('v')
+        }
+        foreach ($name in $values.Keys) { Set-ItemProperty -LiteralPath $registry -Name $name -Value $values[$name] }
+    }
 }
 Write-Host 'Shujin Lootfilter is ready. Select Shujin or Evi Market Adaptive under Options > Game in Path of Exile 2.'
 if (-not $NoLaunch -and (-not $WatcherOnly -or $oldSettings.Count)) {

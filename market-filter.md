@@ -29,7 +29,7 @@ The standalone filter never imports the old template. The updater refreshes ever
 
 Open **Shujin Lootfilter** from the Start menu to see market prices, filter by category, see the active rarities, change the resale floor, or open **Compare copied item** from a Market items row. **Refresh all prices** requests current quotes. **Rebuild filter** uses saved prices without a market request. **Auto-reload in hideout** applies changed rules after a hideout finishes loading with PoE 2 in the foreground and chat is clear. The **Shujin Lootfilter** tray menu can rebuild from saved prices and queue one guarded PoE 2 reload. You can also use **Reload Filter** in-game.
 
-To install on another PC, download the Windows installer ZIP from [Releases](https://github.com/KingShujin/Shujin-Lootfilter/releases), extract it, and run **Install.cmd**. The package includes the Windows runtime and generates the standalone filter from scratch.
+Run the Windows installer to set up the filter on another PC. It includes the runtime and generates the standalone filter. On an existing installation, choose **Update** or **Remove**. [Download Windows installer](https://github.com/KingShujin/Shujin-Lootfilter/releases/latest/download/Shujin-Lootfilter-Setup.exe)
 
 ## Settings
 

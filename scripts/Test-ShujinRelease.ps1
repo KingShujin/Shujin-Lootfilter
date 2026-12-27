@@ -68,12 +68,47 @@ try {
     Write-UpdateStatus $status 'queued' $channel.version
     if ((Get-Content -LiteralPath $status -Raw | ConvertFrom-Json).mode -ne 'queued') { throw 'Update state was not replaced.' }
     $installer = Join-Path $temp 'Installer'
-    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $root "Shujin-Lootfilter-$($channel.version)-win.zip"), $installer)
+    $setup = [Reflection.Assembly]::LoadFile((Join-Path $root 'Shujin-Lootfilter-Setup.exe'))
+    if ($setup.GetName().Version.ToString(3) -ne $channel.version.Substring(1)) { throw 'Setup version mismatch.' }
+    Add-Type -AssemblyName System.Windows.Forms
+    $options = $setup.GetType('ShujinSetup', $true).GetMethod('CreateOptions', [Reflection.BindingFlags]'Static,NonPublic')
+    $version = $setup.GetName().Version
+    $clean = $options.Invoke($null, [object[]]@($false, $true, $version, $null))
+    $existing = $options.Invoke($null, [object[]]@($true, $true, $version, $version))
+    $newer = $options.Invoke($null, [object[]]@($true, $false, $version, [version]'99.0.0'))
+    try {
+        if ($clean.AcceptButton.Text -ne 'Install' -or $clean.Controls.Text -contains 'Remove') {
+            throw 'Clean setup does not offer the correct action.'
+        }
+        if ($existing.AcceptButton.Text -ne 'Update' -or $existing.Controls.Text -notcontains 'Remove') {
+            throw 'Existing setup does not offer Update and Remove.'
+        }
+        if ($null -ne $newer.AcceptButton -or $newer.Controls.Text -notcontains 'Remove') {
+            throw 'An older setup allowed a downgrade.'
+        }
+    } finally {
+        $clean.Dispose()
+        $existing.Dispose()
+        $newer.Dispose()
+    }
+    $payload = $setup.GetManifestResourceStream('ShujinInstaller.zip')
+    $installerArchive = Join-Path $temp 'installer.zip'
+    try {
+        $destination = [IO.File]::Create($installerArchive)
+        try { $payload.CopyTo($destination) } finally { $destination.Dispose() }
+    } finally { $payload.Dispose() }
+    [IO.Compression.ZipFile]::ExtractToDirectory($installerArchive, $installer)
+    foreach ($script in @('Install-EviMarket.ps1', 'Uninstall-Shujin.ps1')) {
+        $tokens = $null
+        $errors = $null
+        $null = [Management.Automation.Language.Parser]::ParseFile((Join-Path $installer "app/$script"), [ref]$tokens, [ref]$errors)
+        if ($errors.Count) { throw "Setup script is invalid: $script" }
+    }
     & (Join-Path $installer 'runtime\python.exe') (Join-Path $temp 'evi_market_helper.py') --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime smoke test failed.' }
     if (Test-Path -LiteralPath (Join-Path $installer 'release-tools')) { throw 'Public installer still bundles private sign-in tools.' }
     & (Join-Path $PSScriptRoot 'Test-ShujinTray.ps1') -App $temp -Python (Join-Path $installer 'runtime\pythonw.exe')
-    Write-Host 'Verified signed assets, tamper rejection, version ordering, unsafe ZIP rejection, and boot with bundled Python.'
+    Write-Host 'Verified installer options, bundled runtime, signed assets, version ordering, and unsafe ZIP rejection.'
 } finally {
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($temp)).TrimEnd('\') -ieq [IO.Path]::GetTempPath().TrimEnd('\') -and
         [IO.Path]::GetFileName($temp) -match '^shujin-update-test-[a-f0-9]{32}$') {
