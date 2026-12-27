@@ -1,1 +1,1 @@
-{"schema":1,"game":"PoE 2","revision":"b2f4f4988998e6ef","rules":{"volume":"1","smoothing":25,"unique_listings":10,"resale_floor":"5","unique_floor":"5"}}
+{"schema":1,"game":"PoE 2","revision":"c883f20462974423","rules":{"volume":"1","smoothing":25,"unique_listings":10,"resale_floor":"5","unique_floor":"5","native_filters":{"Published source.filter":"Show\n"},"native_active":"Published source.filter","native_mode":"Imported rules"}}
