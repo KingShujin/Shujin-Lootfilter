@@ -6,11 +6,11 @@
 
 A market-aware Windows loot filter for Path of Exile. Set what you want to pick up, keep league prices current, and save filter setups you can restore or share.
 
-**[Download for Windows](https://github.com/KingShujin/Shujin-Lootfilter/releases)** · **[Quick start](#quick-start)** · **[Filter guide](market-filter.md)** · **[Get help](https://github.com/KingShujin/Shujin-Lootfilter/issues)**
+**[Download Windows installer](https://github.com/KingShujin/Shujin-Lootfilter/releases/download/v1.0.5/Shujin-Lootfilter-v1.0.5-win.zip)** · **[Quick start](#quick-start)** · **[Filter guide](market-filter.md)** · **[Get help](https://github.com/KingShujin/Shujin-Lootfilter/issues)**
 
 ## Download for Windows
 
-Open **[Releases](https://github.com/KingShujin/Shujin-Lootfilter/releases)** and download **`Shujin-Lootfilter-vX.Y.Z-win.zip`** from the latest stable release under **Assets**. If there is no Windows ZIP on that page, the next stable installer is awaiting publication.
+Use **Download Windows installer** above, then extract the ZIP and run **Install.cmd**. Installed copies download signed app updates through the tray.
 
 ## Quick start
 

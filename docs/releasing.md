@@ -19,3 +19,5 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-Shuj
 ```
 
 Check the signed archive, bundled Python, tray action, and both generated filter names. Attach the full installer and the signed update assets to the same draft. Add player-facing notes about what changed and whether users need to reinstall. The repository and release assets must be public for installed copies to download updates.
+
+Put the direct Windows installer link at the top of the release notes. After publishing, update the README download link to the new installer.
